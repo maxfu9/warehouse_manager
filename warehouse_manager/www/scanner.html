@@ -988,6 +988,9 @@
     <button class="wizard-btn" style="background: white; color: var(--success); width: 250px; margin-top: 20px;" onclick="resetDeliveryScanner()">
         SCAN NEXT DN
     </button>
+    <button class="wizard-btn" id="completion-undo" type="button" style="width: 250px; margin-top: 10px;" onclick="undoLastScan()">
+        UNDO LAST SCAN
+    </button>
 </div>
 
 <div id="lot-close-overlay">
@@ -1327,7 +1330,6 @@
 
     let sessionItems = JSON.parse(localStorage.getItem('scanner_session_items') || '{}');
     let history = [];
-    let completedDNs = JSON.parse(localStorage.getItem('completed_dns') || '[]');
     let lastScanData = null; // Stores details for the 'Undo' feature
     let autoConfirmTimer = null;
     let countdownInterval = null;
@@ -1357,35 +1359,53 @@
         return key;
     }
 
+    function applySavedSession(session) {
+        truckTotal = session.cartons;
+        sessionItems = Object.fromEntries(session.items.map(item => [item.item, item]));
+        localStorage.setItem('scanner_truck_total', truckTotal);
+        localStorage.setItem('scanner_session_items', JSON.stringify(sessionItems));
+        if (session.mode === 'Out' && Array.isArray(session.outbound_cartons)) {
+            outboundSessionCartons = session.outbound_cartons;
+            localStorage.setItem('scanner_outbound_cartons', JSON.stringify(outboundSessionCartons));
+        }
+        mappingCount = session.mode === 'In' ? truckTotal : (session.customer_cartons?.[activeCustomer] || 0);
+        localStorage.setItem('scanner_mapping_count', mappingCount);
+        if (session.mode === 'In') {
+            const selection = {source_type: session.source_type, supplier: session.supplier, customer: session.customer};
+            if (selection.source_type === 'Production') selection.ui_source_type = 'Internal Production';
+            saveInboundSource(selection);
+            applyInboundSourceSelection(selection);
+        }
+        renderSessionBadges();
+    }
+
+    async function fetchSavedSession(key) {
+        const query = new URLSearchParams({session_key: key, token: localStorage.getItem('scanner_passcode')});
+        const response = await fetchSession(`/api/method/warehouse_manager.scanner_sessions.get_scan_session?${query}`);
+        if (!response.ok) throw new Error('Unable to restore saved session');
+        return (await response.json()).message;
+    }
+
     async function restoreServerSession() {
         const mode = getSummaryScope();
-        const key = localStorage.getItem(`scanner_server_session_${mode}`);
+        const storageKey = `scanner_server_session_${mode}`;
+        const key = localStorage.getItem(storageKey);
         if (!key || !localStorage.getItem('scanner_passcode')) return;
         sessionRestoreInFlight = true;
         try {
-            const query = new URLSearchParams({session_key: key, token: localStorage.getItem('scanner_passcode')});
-            const response = await fetchSession(`/api/method/warehouse_manager.scanner_sessions.get_scan_session?${query}`);
-            const result = await response.json();
-            if (!response.ok) throw new Error('Unable to restore saved session');
-            if (getSummaryScope() !== mode) return;
-            const session = result.message;
-            if (!session) return;
+            const session = await fetchSavedSession(key);
+            if (getSummaryScope() !== mode || localStorage.getItem(storageKey) !== key || !session) return;
             if (session.status === 'Closed') {
-                localStorage.removeItem(`scanner_server_session_${mode}`);
+                localStorage.removeItem(storageKey);
                 resetSummaryState();
-            } else {
-                truckTotal = session.cartons;
-                sessionItems = Object.fromEntries(session.items.map(item => [item.item, item]));
-                localStorage.setItem('scanner_truck_total', truckTotal);
-                localStorage.setItem('scanner_session_items', JSON.stringify(sessionItems));
-                if (mode === 'In') {
-                    const selection = {source_type: session.source_type, supplier: session.supplier, customer: session.customer};
-                    if (selection.source_type === 'Production') selection.ui_source_type = 'Internal Production';
-                    saveInboundSource(selection);
-                    applyInboundSourceSelection(selection);
+                if (mode === 'Out') {
+                    outboundSessionCartons = [];
+                    localStorage.removeItem('scanner_outbound_cartons');
                 }
+                renderSessionBadges();
+            } else {
+                applySavedSession(session);
             }
-            renderSessionBadges();
         } catch (error) {
             showStatus('SESSION RESTORE', error.message, 'warning');
         } finally {
@@ -1394,7 +1414,7 @@
     }
 
     async function closeServerSession(mode = getSummaryScope()) {
-        if (scanRequestInFlight) {
+        if (scanRequestInFlight || sessionRestoreInFlight) {
             showStatus('SCAN IN PROGRESS', 'Wait for the current scan before closing the session.', 'warning');
             return false;
         }
@@ -1417,25 +1437,28 @@
     }
 
     async function resumeSavedSession() {
+        if (scanRequestInFlight || sessionRestoreInFlight) return;
         if (truckTotal > 0) {
             showStatus('CLOSE SESSION FIRST', 'Close the current lot or dispatch before resuming another.', 'warning');
             return;
         }
         const key = prompt('Enter the Session ID from Warehouse Hub > Scan Sessions:')?.trim();
         if (!key) return;
+        sessionRestoreInFlight = true;
         try {
-            const query = new URLSearchParams({session_key: key, token: localStorage.getItem('scanner_passcode')});
-            const response = await fetchSession(`/api/method/warehouse_manager.scanner_sessions.get_scan_session?${query}`);
-            const result = await response.json();
-            if (!response.ok || !result.message || result.message.status !== 'Open') throw new Error('Open session not found');
-            const session = result.message;
+            const session = await fetchSavedSession(key);
+            if (!session || session.status !== 'Open') throw new Error('Open session not found');
             localStorage.setItem(`scanner_server_session_${session.mode}`, session.session_key);
+            summaryScope = session.mode;
+            localStorage.setItem('scanner_summary_scope', summaryScope);
             document.getElementById('stock-mode').value = session.mode;
             updateStockMode();
-            await restoreServerSession();
+            applySavedSession(session);
             showStatus('SESSION RESTORED', `${session.cartons} CTN recovered`, 'success');
         } catch (error) {
             showStatus('RESTORE FAILED', error.message, 'error');
+        } finally {
+            sessionRestoreInFlight = false;
         }
     }
 
@@ -1673,8 +1696,7 @@
         
         try {
             // 1. Identity Detection
-            const isDN = /DN-26\d+/i.test(decodedText) || 
-                         /(?:delivery-note|Delivery Note|Delivery%20Note)/i.test(decodedText.toLowerCase());
+            const dnId = deliveryNoteIdFromScan(decodedText);
             const isStaff = decodedText.startsWith('msqr1.');
 
             // 2. Routing
@@ -1683,8 +1705,8 @@
                 return;
             }
 
-            if (isDN || stockMode === 'Delivery') {
-                handleDeliveryVerification(decodedText);
+            if (dnId || stockMode === 'Delivery') {
+                await handleDeliveryVerification(decodedText, dnId);
                 return;
             }
 
@@ -1782,7 +1804,7 @@
                             return;
                         }
                         updateSessionStats(res);
-                        showOutboundScanCard(res.item_name, res.carton_no, activeDN ? `${dnMatchCount} / ${dnTotalCount}` : `${outboundSessionCartons.length + 1} dispatched`, activeDN ? activeDN.dn_id : activeCustomerName);
+                        showOutboundScanCard(res.item_name, res.carton_no, `${truckTotal} CTN dispatched`, activeCustomerName);
                         playSound('success'); vibrate('success');
                         showStatus("SUCCESS", `DISPATCHED: ${res.item_name}`, 'success');
                     }, { mode: 'Out', customer: activeCustomer });
@@ -1839,335 +1861,166 @@
     }
 
 
-    function handleDeliveryVerification(text) {
-        // Extract ID for early check
-        let detectedID = text.trim();
-        const dnPattern = /(?:Delivery%20Note|Delivery Note|delivery-note)\/([^?/\s]+)/i;
-        const match = text.match(dnPattern);
-        if (match) detectedID = match[1];
+    function deliveryNoteIdFromScan(text) {
+        const code = text.trim();
+        const route = code.match(/(?:Delivery%20Note|Delivery Note|delivery-note)\/([^?/\s]+)/i);
+        if (route) return decodeURIComponent(route[1]);
+        return /^(?:[a-z0-9]+-)*DN-[a-z0-9][a-z0-9._-]*$/i.test(code) ? code : null;
+    }
 
-        // Robust DN Detection: URL or raw DN-XXXX ID
-        const isDNID = /DN-26\d+/i.test(detectedID) || (match && match.length > 0);
-
-        // 1. Prevent reloading already active DN
-        if (activeDN && activeDN.dn_id === detectedID) {
-            showStatus("ACTIVE", "Currently verifying: " + detectedID, 'success');
-            return;
+    async function fetchDeliveryNote(dnId, includeCompleted = false) {
+        const query = new URLSearchParams({
+            dn_id: dnId,
+            token: localStorage.getItem('scanner_passcode') || '',
+            include_completed: includeCompleted ? '1' : '0'
+        });
+        const response = await fetchSession(`/api/method/warehouse_manager.api.get_delivery_note_details?${query}`);
+        const result = await response.json();
+        if (!response.ok || !result.message?.dn_id) {
+            throw new Error(result.message?.message || 'Could not load the Delivery Note.');
         }
+        return result.message;
+    }
 
-        // 2. Prevent reloading already completed DN
-        if (completedDNs.includes(detectedID)) {
-            showStatus("VERIFIED", "Note already completed!", 'warning');
-            playSound('error'); vibrate('error');
-            return;
+    function applyDeliveryProgress(items, refresh = false) {
+        if (refresh) dnChecklist = Object.create(null);
+        for (const item of Object.values(items)) {
+            const code = item.item_code.trim().toUpperCase();
+            dnChecklist[code] = {
+                name: item.item_name || code,
+                target: Number(item.qty),
+                current: Number(item.scanned_qty),
+                unit: item.uom || 'CTN',
+                cartons: item.scanned_cartons ?? Number(item.scanned_qty),
+            };
         }
+        const checklist = Object.values(dnChecklist);
+        dnTotalCount = checklist.length;
+        dnMatchCount = checklist.filter(item => item.current >= item.target).length;
+        localStorage.setItem('scanner_dn_checklist', JSON.stringify(dnChecklist));
+        localStorage.setItem('scanner_dn_match_count', dnMatchCount);
+        localStorage.setItem('scanner_dn_total_count', dnTotalCount);
+        updateDNBadge();
+        renderChecklist();
+    }
 
-        // 3. Switch logic: If it's a DN ID, load it
-        if (isDNID) {
-            // Safety confirmation if current order has scans
-            if (activeDN && dnMatchCount > 0) {
-                if (!confirm(`You have verified items for ${activeDN.dn_id}. Switch to ${detectedID}?`)) {
-                    return;
-                }
+    function formatDeliveryProgress(item) {
+        const progress = `${item.current} / ${item.target} ${item.unit}`;
+        return item.unit === 'CTN' ? progress : `${progress} · ${item.cartons} CTN picked`;
+    }
+
+    function updatePickedDeliveryItem(result) {
+        if (result.delivery_note !== activeDN?.dn_id || !result.delivery_progress) return;
+        applyDeliveryProgress([result.delivery_progress]);
+        const item = dnChecklist[result.delivery_progress.item_code.trim().toUpperCase()];
+        const complete = dnMatchCount === dnTotalCount;
+        showOutboundScanCard(result.item_name, result.carton_no, formatDeliveryProgress(item), activeDN.dn_id, complete);
+        checkDeliveryCompletion();
+    }
+
+    async function handleDeliveryVerification(text, dnId) {
+        if (dnId) {
+            if (activeDN && activeDN.dn_id !== dnId && Object.values(dnChecklist).some(item => item.current > 0)) {
+                if (!confirm(`Switch from ${activeDN.dn_id} to ${dnId}? Saved picks will be kept.`)) return;
             }
-
-            const passcode = localStorage.getItem('scanner_passcode');
-            if (!passcode || passcode === "null" || passcode === "undefined") {
-                showStatus("ACCESS DENIED", "Please log in first", 'error');
+            try {
+                const data = await fetchDeliveryNote(dnId);
+                const isNewDN = activeDN?.dn_id !== data.dn_id;
+                activeDN = data;
+                localStorage.setItem('scanner_active_dn', JSON.stringify(data));
+                document.getElementById('stock-mode').value = 'Delivery';
+                updateStockMode();
+                setMapping('Customer', data.customer, data.customer, isNewDN);
+                applyDeliveryProgress(data.items, true);
+                toggleChecklist(false);
+                showStatus('DN READY', data.dn_id, 'success');
+                addToHistory(data.dn_id, 'DN Loaded', 'success', 'Note');
+                playSound('success'); vibrate('success');
+            } catch (error) {
+                showStatus('DELIVERY NOTE', error.message, 'error');
+                playSound('error'); vibrate('error');
+            }
+            return;
+        }
+        if (!activeDN) {
+            showStatus('DELIVERY NOTE REQUIRED', 'Scan or enter a Delivery Note before picking cartons.', 'warning');
+            return;
+        }
+        await handleStockLog(text, (res, error) => {
+            if (!res || res.status !== 'success') {
+                const reason = error || 'Scan failed';
+                showStatus('SCAN REJECTED', reason, 'error');
+                addBlockedScan(text, reason, 'Delivery');
+                playSound('blocked'); vibrate('error');
                 return;
             }
-
-            // Debug Log for troubleshooting
-            console.log("Loading DN:", detectedID);
-
-            fetch(`/api/method/warehouse_manager.api.get_delivery_note_details?dn_id=${encodeURIComponent(detectedID)}&token=${encodeURIComponent(passcode)}`)
-                .then(async res => {
-                    const contentType = res.headers.get("content-type");
-                    const isJson = contentType && contentType.includes("application/json");
-                    
-                    if (!res.ok) {
-                        const errorBody = isJson ? await res.json() : null;
-                        const msg = (errorBody && errorBody.message) ? errorBody.message : 
-                                    (errorBody && errorBody.exc) ? "Server Exception" : `HTTP ${res.status}`;
-                        throw new Error(msg);
-                    }
-                    if (!isJson) {
-                        throw new Error("Invalid Server Response (HTML)");
-                    }
-                    return res.json();
-                })
-                .then(r => {
-                    const data = r.message;
-                    if (data && data.dn_id) {
-                        const isNewDN = activeDN && activeDN.dn_id !== data.dn_id;
-                        activeDN = data;
-                        
-                        // AUTOMATIC MODE SWITCH
-                        stockMode = 'Delivery';
-                        const modeSel = document.getElementById('stock-mode');
-                        if (modeSel) modeSel.value = 'Delivery';
-                        updateStockMode(); 
-
-                        setMapping('Customer', data.customer, data.customer, isNewDN);
-                        
-                        dnTotalCount = 0;
-                        dnMatchCount = 0;
-                        dnChecklist = {}; 
-                        
-                        const itemsInput = data.items || {};
-                        const itemsList = Array.isArray(itemsInput) ? itemsInput : Object.entries(itemsInput);
-                        
-                        itemsList.forEach(entry => {
-                            let it = Array.isArray(entry) ? entry[1] : entry;
-                            let key = Array.isArray(entry) ? entry[0] : null;
-                            let rawCode = it.item_code || it.item || it.code || key;
-                            if (!rawCode) return;
-                            const code = rawCode.trim().toUpperCase();
-                            const current = it.scanned_qty || 0;
-                            dnChecklist[code] = { target: it.qty, current: current, name: it.item_name || code };
-                            dnTotalCount += it.qty;
-                            dnMatchCount += (current || 0);
-                        });
-                        
-                        localStorage.setItem('scanner_active_dn', JSON.stringify(data));
-                        localStorage.setItem('scanner_dn_checklist', JSON.stringify(dnChecklist));
-                        localStorage.setItem('scanner_dn_match_count', dnMatchCount);
-                        localStorage.setItem('scanner_dn_total_count', dnTotalCount);
-
-                        const custEl = document.getElementById('checklist-customer');
-                        const dnEl = document.getElementById('checklist-dn-id');
-                        const statsEl = document.getElementById('checklist-stats');
-                        if (dnEl) dnEl.innerText = data.dn_id || 'Delivery Note';
-                        if (custEl) custEl.innerText = data.customer || 'NO CUSTOMER FOUND';
-                        if (statsEl) statsEl.innerText = `${dnTotalCount} Items Total`;
-                        
-                        renderSessionBadges();
-                        renderChecklist();
-                        toggleChecklist(false);
-                        showStatus("DN READY", data.dn_id, 'success');
-                        addToHistory(data.dn_id, "DN Loaded", 'success', 'Note');
-                        playSound('success'); vibrate('success');
-                        checkDeliveryCompletion();
-                    } else if (data && data.status === "error") {
-                        throw new Error(data.message || "Failed to load DN");
-                    } else {
-                        throw new Error("Malformed DN Data");
-                    }
-                })
-                .catch(err => {
-                    console.error("DN Load Error:", err);
-                    showStatus("SERVER ERROR", err.message || "Connection failed", 'error');
-                    playSound('error'); vibrate('error');
-                });
-        } else {
-            // Mode Locking: If a DN is active, we force 'Out' mode for verification
-            const effectiveMode = activeDN ? 'Out' : stockMode;
-            
-            // First log the stock movement and resolve the item code
-            handleStockLog(text, (res, error) => {
-                // RE-LOAD Context from Storage to prevent variable desync
-                const storedDN = localStorage.getItem('scanner_active_dn');
-                const shipContext = storedDN ? JSON.parse(storedDN) : null;
-                
-                // Final Result Object from enriched API
-                const itemID = res ? (res.item || text) : text;
-                const itemName = res ? (res.item_name || itemID) : itemID; // Fail-safe to ID
-                const finalType = res ? (res.log_type || effectiveMode) : effectiveMode;
-
-                if (res && res.status === "success") {
-                    const itCode = itemID.trim().toUpperCase();
-                    const item = shipContext ? dnChecklist[itCode] : null;
-                    
-                    if (shipContext) {
-                        // Shipment Context LOCKDOWN branch
-                        if (item) {
-                            item.current++;
-                            dnMatchCount++;
-                            
-                            // PERSIST PROGRESS
-                            localStorage.setItem('scanner_dn_checklist', JSON.stringify(dnChecklist));
-                            localStorage.setItem('scanner_dn_match_count', dnMatchCount);
-
-                            updateDNBadge();
-                            renderChecklist();
-                            
-                            showStatus("SUCCESS", "PICKED: " + item.name, 'success');
-                            addToHistory(text, item.name, 'success', 'Out');
-                            playSound('success'); vibrate('success');
-                            updateSessionStats(res);
-                            checkDeliveryCompletion();
-                            const completedItem = item.current >= item.target;
-                            
-                            // INDUSTRIAL ENHANCEMENT: SHOW SUCCESS CARD & SCROLL
-                            showScanCard(itemName, item.current, item.target, text);
-                            showOutboundScanCard(itemName, text, `${item.current} / ${item.target}`, shipContext.dn_id, completedItem && dnMatchCount >= dnTotalCount);
-                            if (completedItem) playSound('completed');
-                            const rowID = `dn-row-${itCode.replace(/[^a-zA-Z0-9]/g, '-')}`;
-                            const rowEl = document.getElementById(rowID);
-                            if (rowEl) {
-                                rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                rowEl.style.transform = 'scale(1.02)';
-                                setTimeout(() => rowEl.style.transform = 'scale(1)', 400);
-                            }
-                        } else {
-                            // Item was saved to Log but NOT in our local checklist (Unexpected)
-                            showStatus("AUDIT MISMATCH", `${itemName} not in shipment list!`, 'error');
-                            addToHistory(text, "Mismatch: " + itemName, 'error', 'Out', 'Checklist mismatch');
-                            addBlockedScan(text, `Checklist mismatch for ${itemName}`, 'Delivery');
-                            playSound('blocked'); vibrate('error');
-                        }
-                    } else {
-                        // General Inventory Logic (Only if NO shipment loaded)
-                        if (finalType === 'Out' && !activeCustomer) {
-                            showWorkflow('Out', res);
-                        } else {
-                            showStatus("SUCCESS", `${finalType === 'In' ? 'STOCK IN' : 'DISPATCHED'}: ${itemName}`, 'success');
-                            addToHistory(text, itemName, 'success', finalType);
-                            playSound('success'); vibrate('success');
-                            updateSessionStats(res);
-                            if (finalType === 'Out') {
-                                showOutboundScanCard(itemName, text, `${outboundSessionCartons.length + 1} dispatched`, activeCustomerName || 'Customer Dispatch');
-                            }
-                        }
-                    }
-                } else {
-                    // Rejection logic (Wrong Item, Already Processed, etc.)
-                    const errorMsg = error || (res ? res.message : "Scan Failed");
-                    const isWrongItem = errorMsg && errorMsg.includes("NOT on the shipment list") || (errorMsg && errorMsg.includes("BLOCK:"));
-                    
-                    if (isWrongItem) {
-                        showStatus("BLOCK: WRONG ITEM", errorMsg, 'error');
-                        addToHistory(text, "Blocked Item", 'error', effectiveMode, errorMsg);
-                        addBlockedScan(text, errorMsg, effectiveMode);
-                        playSound('blocked'); vibrate('error');
-                    } else if (res && res.needs_item_selection) {
-                        showWorkflow('In', { carton_no: text, item: 'Unknown' });
-                    } else {
-                        showStatus("Scan Rejected", errorMsg, 'error');
-                        addToHistory(text, "Scan Rejected", 'error', effectiveMode, errorMsg);
-                        addBlockedScan(text, errorMsg, effectiveMode);
-                        playSound('blocked'); vibrate('error');
-                    }
-                }
-            }, { 
-                mode: effectiveMode, 
-                delivery_note: (activeDN && activeDN.dn_id) ? activeDN.dn_id : null,
-                customer: (activeDN && activeDN.customer) ? activeDN.customer : (activeCustomer || null)
-            });
-        }
+            updateSessionStats(res);
+            updatePickedDeliveryItem(res);
+            showStatus('SUCCESS', `PICKED: ${res.item_name}`, 'success');
+            playSound('success'); vibrate('success');
+        }, {mode: 'Out', customer: activeDN.customer});
     }
 
-    // --- INDUSTRIAL SCAN FEEDBACK SYSTEM ---
     let feedbackTimer;
-    function showScanCard(name, current, target, carton_no) {
-        const card = document.getElementById('scan-feedback-card');
-        const nameEl = document.getElementById('fb-name');
-        const progEl = document.getElementById('fb-progress');
-        const statusEl = document.getElementById('fb-status');
-        const undoBtn = document.getElementById('fb-undo');
-        
-        if (!card) return;
-        
-        // Setup Card Data
-        nameEl.innerText = name;
-        progEl.innerText = `${current} / ${target}`;
-        statusEl.innerText = (current >= target) ? 'ITEM COMPLETED' : 'ITEM MATCHED';
-        statusEl.style.color = (current >= target) ? 'var(--success)' : '#3b82f6';
-        if (undoBtn) undoBtn.style.display = 'block';
-        
-        // Save for Undo
-        lastScanData = { 
-            carton_no: carton_no, 
-            item_code: Object.keys(dnChecklist).find(k => dnChecklist[k].name === name),
-            dn_id: activeDN ? activeDN.dn_id : null
-        };
-
-        // Show Card
-        card.classList.add('show');
-        clearTimeout(feedbackTimer);
-        feedbackTimer = setTimeout(() => card.classList.remove('show'), 5000);
-    }
 
     async function undoLastScan() {
-        if (!lastScanData) return;
-        
+        if (!lastScanData || scanRequestInFlight || sessionRestoreInFlight) return;
+        const {stock_log, scan_session} = lastScanData;
+        scanRequestInFlight = true;
         try {
-            const passcode = localStorage.getItem('scanner_passcode');
-            const res = await fetch(`/api/method/warehouse_manager.api.revert_stock_log?token=${passcode}&carton_no=${lastScanData.carton_no}&delivery_note=${lastScanData.dn_id}`);
-            const data = await res.json();
-            
-            if (data.message && data.message.status === 'success' || data.status === 'success') {
-                const itCode = lastScanData.item_code;
-                if (dnChecklist[itCode]) {
-                    dnChecklist[itCode].current--;
-                    dnMatchCount--;
-                    localStorage.setItem('scanner_dn_checklist', JSON.stringify(dnChecklist));
-                    localStorage.setItem('scanner_dn_match_count', dnMatchCount);
-                    
-                    renderChecklist();
-                    updateDNBadge();
-                    showStatus("REVERTED", "Scan Undone", 'warning');
-                    document.getElementById('scan-feedback-card').classList.remove('show');
-                    lastScanData = null;
-                }
-            } else {
-                throw new Error(data.message || "Undo failed");
+            const response = await fetchSession('/api/method/warehouse_manager.api.revert_stock_log', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({token: localStorage.getItem('scanner_passcode'), stock_log, session_key: scan_session})
+            });
+            const result = await response.json();
+            const reversal = result.message;
+            if (!response.ok || reversal?.status !== 'success') {
+                const messages = result._server_messages ? JSON.parse(result._server_messages) : [];
+                const reason = messages[0] ? JSON.parse(messages[0]).message : reversal?.message;
+                throw new Error(reason || 'Could not undo this scan.');
             }
-        } catch (e) {
-            showStatus("UNDO ERROR", e.message, 'error');
+            lastScanData = null;
+            if (reversal.session && getSummaryScope() === 'Out'
+                && localStorage.getItem('scanner_server_session_Out') === scan_session) {
+                applySavedSession(reversal.session);
+            }
+            if (activeDN && reversal.delivery_note === activeDN.dn_id && reversal.delivery_progress) {
+                applyDeliveryProgress([reversal.delivery_progress]);
+            }
+            document.getElementById('delivery-completion-overlay').style.display = 'none';
+            document.getElementById('scan-feedback-card').classList.remove('show');
+            addToHistory(stock_log, 'Scan undone', 'success', 'Out');
+            showStatus('REVERTED', 'Scan undone', 'success');
+        } catch (error) {
+            showStatus('UNDO ERROR', error.message, 'error');
+        } finally {
+            scanRequestInFlight = false;
         }
     }
 
     function checkDeliveryCompletion() {
-        if (stockMode !== 'Delivery' || !activeDN || !dnChecklist) return;
-        
-        let allMatched = true;
-        let totalTarget = 0;
-        
-        for (let code in dnChecklist) {
-            const item = dnChecklist[code];
-            totalTarget += item.target;
-            // Delivery is complete if we have met or exceeded target for all items
-            if (item.current < item.target) {
-                allMatched = false;
-            }
-        }
-        
-        if (allMatched && totalTarget > 0) {
-            document.getElementById('completion-summary').innerText = `Verified all ${totalTarget} items for ${activeDN.dn_id}`;
-            
-            // Populate summary list
-            const listEl = document.getElementById('completion-items-list');
-            if (listEl) {
-                listEl.innerHTML = Object.keys(dnChecklist).map(code => {
-                    const it = dnChecklist[code];
-                    return `
-                        <div style="padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.1); text-align: left;">
-                            <div style="color: white; font-size: 0.95rem; font-weight: 700; line-height: 1.2;">${it.name || code}</div>
-                            <div style="display:flex; justify-content:space-between; gap:12px; margin-top:8px; color:#cbd5e1; font-size:0.82rem;">
-                                <div>DN Qty: <strong style="color:white;">${it.target}</strong></div>
-                                <div>Scanned Qty: <strong style="color:#10b981;">${it.current}</strong></div>
-                            </div>
-                        </div>
-                    `;
-                }).join('');
-            }
+        if (stockMode !== 'Delivery' || !activeDN || !dnTotalCount || dnMatchCount !== dnTotalCount) return;
 
-            document.getElementById('delivery-completion-overlay').style.display = 'flex';
-            playSound('success');
-            setTimeout(() => playSound('success'), 200);
-            vibrate('success');
+        document.getElementById('completion-summary').innerText = `${activeDN.dn_id} is fully picked`;
+        const listEl = document.getElementById('completion-items-list');
+        listEl.replaceChildren();
+        for (const item of Object.values(dnChecklist)) {
+            const line = document.createElement('div');
+            line.style.padding = '8px 0';
+            line.textContent = `${item.name} · ${formatDeliveryProgress(item)}`;
+            listEl.append(line);
         }
+        document.getElementById('completion-undo').style.display =
+            lastScanData?.delivery_note === activeDN.dn_id ? 'block' : 'none';
+        document.getElementById('delivery-completion-overlay').style.display = 'flex';
+        playSound('success');
+        setTimeout(() => playSound('success'), 200);
+        vibrate('success');
     }
 
     function resetDeliveryScanner() {
-        if (activeDN && activeDN.dn_id) {
-            completedDNs.push(activeDN.dn_id);
-            // Keep only last 50 to prevent storage bloat
-            if (completedDNs.length > 50) completedDNs.shift();
-            localStorage.setItem('completed_dns', JSON.stringify(completedDNs));
-        }
-
+        lastScanData = null;
+        document.getElementById('scan-feedback-card').classList.remove('show');
         activeDN = null;
         dnChecklist = {};
         dnMatchCount = 0;
@@ -2177,11 +2030,9 @@
         activeCustomer = '';
         activeCustomerName = '';
         mappingCount = 0;
-        outboundSessionCartons = [];
         localStorage.removeItem('active_customer_id');
         localStorage.removeItem('active_customer_name');
         localStorage.removeItem('scanner_mapping_count');
-        localStorage.removeItem('scanner_outbound_cartons');
 
         // PERSIST TRUCK DATA (for multiple DNs in one truck)
         localStorage.removeItem('scanner_active_dn');
@@ -2462,6 +2313,10 @@
             }
         }
 
+        if (res.log_type === 'Out') {
+            lastScanData = res.stock_log && res.scan_session ? res : null;
+        }
+
         // History Log
         const logEntry = {
             id: Date.now(),
@@ -2672,7 +2527,7 @@
         }
         
         el.style.display = 'none';
-        el.innerText = `${activeDN.dn_id} [${dnMatchCount} / ${dnTotalCount}]`;
+        el.innerText = `${activeDN.dn_id} [${dnMatchCount} / ${dnTotalCount} items complete]`;
     }
 
     function showStatus(title, msg, type) {
@@ -2706,7 +2561,7 @@
             if (dnIdEl) dnIdEl.innerText = 'Delivery Note';
             if (customerEl) customerEl.innerText = 'Scan DN to start';
             if (statsEl) statsEl.innerHTML = `
-                <div class="dn-progress-stat"><div class="dn-progress-value">0/0</div><div class="dn-progress-label">Scanned</div></div>
+                <div class="dn-progress-stat"><div class="dn-progress-value">0/0</div><div class="dn-progress-label">Items complete</div></div>
                 <div class="dn-progress-stat"><div class="dn-progress-value">0</div><div class="dn-progress-label">Remaining</div></div>
                 <div class="dn-progress-stat"><div class="dn-progress-value">0%</div><div class="dn-progress-label">Complete</div></div>
             `;
@@ -2721,30 +2576,38 @@
             const remaining = Math.max((dnTotalCount || 0) - (dnMatchCount || 0), 0);
             const percent = dnTotalCount ? Math.round((dnMatchCount / dnTotalCount) * 100) : 0;
             statsEl.innerHTML = `
-                <div class="dn-progress-stat"><div class="dn-progress-value">${dnMatchCount}/${dnTotalCount}</div><div class="dn-progress-label">Scanned</div></div>
+                <div class="dn-progress-stat"><div class="dn-progress-value">${dnMatchCount}/${dnTotalCount}</div><div class="dn-progress-label">Items complete</div></div>
                 <div class="dn-progress-stat"><div class="dn-progress-value">${remaining}</div><div class="dn-progress-label">Remaining</div></div>
                 <div class="dn-progress-stat"><div class="dn-progress-value">${percent}%</div><div class="dn-progress-label">Complete</div></div>
             `;
             if (progressBarEl) progressBarEl.style.width = `${percent}%`;
         }
         
-        container.innerHTML = Object.keys(dnChecklist).map(code => {
-            const it = dnChecklist[code];
+        container.replaceChildren();
+        for (const [code, it] of Object.entries(dnChecklist)) {
             const isCompleted = it.current >= it.target;
             const progress = Math.min((it.current / it.target) * 100, 100);
             const statusClass = isCompleted ? 'completed' : (it.current > 0 ? 'in-progress' : '');
             const rowID = `dn-row-${code.replace(/[^a-zA-Z0-9]/g, '-')}`;
             
-            return `
-                <div class="picking-row ${statusClass}" id="${rowID}">
-                    <div class="progress-bg" style="width: ${progress}%"></div>
-                    <div class="picking-content">
-                        <div class="picking-name">${it.name || code}</div>
-                        <div class="picking-qty">${it.current} / ${it.target}</div>
-                    </div>
-                </div>
-            `;
-        }).join('');
+            const row = document.createElement('div');
+            row.id = rowID;
+            row.className = `picking-row ${statusClass}`;
+            const background = document.createElement('div');
+            background.className = 'progress-bg';
+            background.style.width = `${progress}%`;
+            const content = document.createElement('div');
+            content.className = 'picking-content';
+            const name = document.createElement('div');
+            name.className = 'picking-name';
+            name.textContent = it.name || code;
+            const quantity = document.createElement('div');
+            quantity.className = 'picking-qty';
+            quantity.textContent = formatDeliveryProgress(it);
+            content.append(name, quantity);
+            row.append(background, content);
+            container.append(row);
+        }
     }
 
     function toggleChecklist(force) {
@@ -2907,10 +2770,8 @@
 
     function resetWizard() { localStorage.clear(); window.location.reload(); }
 
-    function initializeScannerApp() {
+    async function initializeScannerApp() {
         hydrateSessionFromStorage();
-        // Restore after initialization has selected the saved movement mode.
-        setTimeout(restoreServerSession, 0);
         renderRecentStrip();
         if (!localStorage.getItem('scanner_setup_done')) {
             document.getElementById('wizard-overlay').style.display = 'flex';
@@ -2934,7 +2795,9 @@
                 stockMode = localStorage.getItem('scanner_mode') || 'In';
                 if (stockMode === 'Delivery') stockMode = 'In'; // Force reset if no DN
             }
-            summaryScope = getSummaryScope(stockMode);
+            const scope = getSummaryScope(stockMode);
+            if (summaryScope !== scope) resetSummaryState();
+            summaryScope = scope;
             localStorage.setItem('scanner_summary_scope', summaryScope);
             
             const modeEl = document.getElementById('stock-mode');
@@ -2942,8 +2805,20 @@
             document.getElementById('global-passcode').value = localStorage.getItem('scanner_passcode') || '';
             applyInboundSourceSelection(activeInboundSource);
             updateAutoConfirm(autoConfirmEnabled);
-            startScanner();
             updateStockMode();
+            await restoreServerSession();
+            if (activeDN) {
+                try {
+                    const data = await fetchDeliveryNote(activeDN.dn_id, true);
+                    activeDN = data;
+                    localStorage.setItem('scanner_active_dn', JSON.stringify(data));
+                    applyDeliveryProgress(data.items, true);
+                    checkDeliveryCompletion();
+                } catch (error) {
+                    showStatus('DELIVERY NOTE', error.message, 'warning');
+                }
+            }
+            startScanner();
             renderSessionBadges();
         }
     }
@@ -3018,7 +2893,7 @@
         const summary = document.getElementById('outbound-close-summary');
         const details = document.getElementById('outbound-close-details');
         if (!overlay || !summary || !details) return;
-        summary.innerText = `${outboundSessionCartons.length} cartons dispatched in this session`;
+        summary.innerText = `${truckTotal} cartons dispatched in this session`;
         details.innerHTML = `
             <div style="display:grid; gap:10px;">
                 <div><strong style="color:white;">Mode</strong><div style="color:#cbd5e1; margin-top:4px;">${stockMode === 'Delivery' ? 'Pick & Scan' : 'Customer Dispatch'}</div></div>
@@ -3089,10 +2964,10 @@
         statusEl.style.color = complete ? 'var(--success)' : '#34d399';
         nameEl.innerText = `${itemName} • ${cartonNo}`;
         progEl.innerText = targetLabel || detailLabel || '';
-        if (undoBtn) undoBtn.style.display = stockMode === 'Delivery' ? 'block' : 'none';
+        if (undoBtn) undoBtn.style.display = lastScanData ? 'block' : 'none';
         card.classList.add('show');
         clearTimeout(feedbackTimer);
-        feedbackTimer = setTimeout(() => card.classList.remove('show'), complete ? 4000 : 2500);
+        feedbackTimer = setTimeout(() => card.classList.remove('show'), complete ? 4000 : 5000);
     }
 
     function continueCurrentLot() {
@@ -3397,8 +3272,8 @@
         }
     }
 
-    function processWorkflowLog(branchType, actorName = '') {
-        if (!currentWorkflowScan) return;
+    async function processWorkflowLog(branchType, actorName = '') {
+        if (!currentWorkflowScan || scanRequestInFlight || sessionRestoreInFlight) return;
         
         const badgeText = document.getElementById('wf-type-badge').innerText;
         const logType = (badgeText === 'IN' || badgeText === 'INBOUND') ? 'In' : 'Out';
@@ -3443,63 +3318,57 @@
             }
         }
 
-        handleStockLog(currentWorkflowScan.carton_no, (res, error) => {
-            if (res && res.status === "success") {
-                // SUCCESS: Record the log, update mode/mapping, and close the UI
-                
-                // STICKY SELECTION: Set global mode so next scans are auto-logged
-                if (logType === 'In') {
-                    const modeEl = document.getElementById('stock-mode');
-                    if (modeEl) modeEl.value = 'In';
-                    const finalSource = normalizedBranchType === 'Production' ? 'Internal Production' : 
-                                      normalizedBranchType === 'Purchase' ? 'Purchase' : 'Return Stock';
-                    const inboundSelection = {
-                        source_type: normalizedBranchType === 'Production' ? 'Production' : finalSource,
-                        ui_source_type: finalSource,
-                        supplier: normalizedBranchType === 'Purchase' ? actorName : null,
-                        customer: normalizedBranchType === 'Return' ? actorName : null
-                    };
-                    saveInboundSource(inboundSelection);
-                    applyInboundSourceSelection(inboundSelection);
-                    updateStockMode(); 
-                    showInboundScanCard(res.item_name, res.carton_no, res.qty, res.uom);
-                } else if (logType === 'Out') {
-                    const modeEl = document.getElementById('stock-mode');
-                    if (modeEl) modeEl.value = 'Out';
-                    if (actorName) {
-                        setMapping('Customer', actorName, actorName, true);
-                    }
-                    updateStockMode();
-                    showOutboundScanCard(res.item_name, res.carton_no, activeDN ? `${dnMatchCount} / ${dnTotalCount}` : `${outboundSessionCartons.length + 1} dispatched`, activeDN ? activeDN.dn_id : (actorName || activeCustomerName));
-                }
+        scanRequestInFlight = true;
+        try {
+            await handleStockLog(currentWorkflowScan.carton_no, (res, error) => {
+                if (res && res.status === "success") {
+                    // SUCCESS: Record the log, update mode/mapping, and close the UI
 
-                updateSessionStats(res);
-                
-                // If it was part of a DN, refresh the checklist
-                if (stockMode === 'Delivery' && activeDN && res.log_type === 'Out') {
-                    const itCode = res.item || itemCode;
-                    if (dnChecklist[itCode]) {
-                        dnChecklist[itCode].current++;
-                        dnMatchCount++;
-                        updateDNBadge();
-                        renderChecklist();
+                    // STICKY SELECTION: Set global mode so next scans are auto-logged
+                    if (logType === 'In') {
+                        const modeEl = document.getElementById('stock-mode');
+                        if (modeEl) modeEl.value = 'In';
+                        const finalSource = normalizedBranchType === 'Production' ? 'Internal Production' :
+                                          normalizedBranchType === 'Purchase' ? 'Purchase' : 'Return Stock';
+                        const inboundSelection = {
+                            source_type: normalizedBranchType === 'Production' ? 'Production' : finalSource,
+                            ui_source_type: finalSource,
+                            supplier: normalizedBranchType === 'Purchase' ? actorName : null,
+                            customer: normalizedBranchType === 'Return' ? actorName : null
+                        };
+                        saveInboundSource(inboundSelection);
+                        applyInboundSourceSelection(inboundSelection);
+                        updateStockMode();
+                        showInboundScanCard(res.item_name, res.carton_no, res.qty, res.uom);
+                    } else if (!res.delivery_note) {
+                        document.getElementById('stock-mode').value = 'Out';
+                        if (actorName) setMapping('Customer', actorName, actorName, true);
+                        updateStockMode();
                     }
+
+                    updateSessionStats(res);
+                    if (res.delivery_note) {
+                        updatePickedDeliveryItem(res);
+                    } else if (logType === 'Out') {
+                        showOutboundScanCard(res.item_name, res.carton_no, `${truckTotal} CTN dispatched`, actorName || activeCustomerName);
+                    }
+
+                    playSound('success'); vibrate('success');
+                    showStatus("SUCCESS", `${logType === 'In' ? 'STOCK IN' : 'DISPATCHED'}: ${res.item_name}`, 'success');
+
+                    // Only close on success
+                    closeWorkflow();
+                } else {
+                    // FAILURE: Show error and KEEP the workflow open so user can fix it
+                    const errorMsg = error || (res ? res.message : "Process Failed");
+                    showStatus("BLOCK", errorMsg, 'error');
+                    addBlockedScan(currentWorkflowScan.carton_no, errorMsg, stockMode);
+                    playSound('blocked'); vibrate('error');
                 }
-                
-                checkDeliveryCompletion();
-                playSound('success'); vibrate('success');
-                showStatus("SUCCESS", `${logType === 'In' ? 'STOCK IN' : 'DISPATCHED'}: ${res.item_name}`, 'success');
-                
-                // Only close on success
-                closeWorkflow();
-            } else {
-                // FAILURE: Show error and KEEP the workflow open so user can fix it
-                const errorMsg = error || (res ? res.message : "Process Failed");
-                showStatus("BLOCK", errorMsg, 'error');
-                addBlockedScan(currentWorkflowScan.carton_no, errorMsg, stockMode);
-                playSound('blocked'); vibrate('error');
-            }
-        }, params);
+            }, params);
+        } finally {
+            scanRequestInFlight = false;
+        }
     }
 
     function closeWorkflow() {

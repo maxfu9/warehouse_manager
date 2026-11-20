@@ -178,7 +178,7 @@
    "color": "Blue",
    "doc_view": "List",
    "label": "Open Stock Scanner",
-   "link_to": "/stock-scanner",
+   "url": "/stock-scanner",
    "type": "URL",
    "icon": "octicon octicon-device-camera"
   }

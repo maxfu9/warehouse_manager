@@ -32,3 +32,64 @@ assert.equal(row.children[0].textContent, "Ahmed's Trading");
 row.click();
 assert.deepEqual(calls[0], ['Supplier', "Ahmed's Trading"]);
 console.log('Scanner syntax, mode isolation, apostrophes, and literal party names passed.');
+
+async function testDispatchRecovery() {
+    const sessionKey = 'example-session';
+    const storage = new Map([['scanner_server_session_Out', sessionKey], ['scanner_passcode', 'test-token']]);
+    const session = {
+        mode: 'Out', status: 'Open', cartons: 2, outbound_cartons: ['CTN-1', 'CTN-2'],
+        items: [{item: 'ITEM', scans: 2, qty: 96}], customer_cartons: {Customer: 2}
+    };
+    let sentUndo;
+    const dispatch = vm.createContext({
+        localStorage: {
+            getItem: key => storage.get(key),
+            setItem: (key, value) => storage.set(key, String(value)),
+            removeItem: key => storage.delete(key)
+        },
+        document: {getElementById: () => ({style: {}, classList: {remove() {}}})},
+        URLSearchParams,
+        stockMode: 'Delivery', activeDN: {dn_id: 'MAT-DN-2027-0001'},
+        dnChecklist: {}, dnMatchCount: 0, dnTotalCount: 0,
+        activeCustomer: 'Customer', mappingCount: 0,
+        lastScanData: {stock_log: 'LOG-2', scan_session: sessionKey}, scanRequestInFlight: false,
+        sessionItems: {}, outboundSessionCartons: [], truckTotal: 0, sessionRestoreInFlight: false,
+        getSummaryScope: () => 'Out',
+        fetchSession: async (url, options) => {
+            if (options?.method === 'POST') {
+                sentUndo = JSON.parse(options.body);
+                return {ok: true, json: async () => ({message: {
+                    status: 'success', delivery_note: 'MAT-DN-2027-0001',
+                    delivery_progress: {item_code: 'ITEM', qty: 96, uom: 'Set', scanned_qty: 48, scanned_cartons: 1},
+                    session: {...session, cartons: 1, outbound_cartons: ['CTN-1'],
+                        items: [{item: 'ITEM', scans: 1, qty: 48}], customer_cartons: {Customer: 1}}
+                }})};
+            }
+            return {ok: true, json: async () => ({message: session})};
+        },
+        renderSessionBadges() {}, renderTruckSummary() {}, updateDNBadge() {}, renderChecklist() {},
+        addToHistory() {}, showStatus() {}, resetSummaryState() {},
+    });
+    vm.runInContext(extract('function applySavedSession(', 'async function closeServerSession('), dispatch);
+    vm.runInContext(extract('function deliveryNoteIdFromScan(', 'function checkDeliveryCompletion('), dispatch);
+    assert.equal(vm.runInContext("deliveryNoteIdFromScan('MAT-DN-2027-0001')", dispatch), 'MAT-DN-2027-0001');
+    assert.equal(vm.runInContext("deliveryNoteIdFromScan('ITEM|CTN-2|48')", dispatch), null);
+    await vm.runInContext('restoreServerSession()', dispatch);
+    assert.equal(dispatch.truckTotal, 2);
+    assert.equal(dispatch.mappingCount, 2);
+    assert.deepEqual(dispatch.outboundSessionCartons, ['CTN-1', 'CTN-2']);
+    await vm.runInContext('undoLastScan()', dispatch);
+    assert.deepEqual(sentUndo, {token: 'test-token', stock_log: 'LOG-2', session_key: sessionKey});
+    assert.equal(dispatch.truckTotal, 1);
+    assert.equal(dispatch.mappingCount, 1);
+    assert.deepEqual(dispatch.outboundSessionCartons, ['CTN-1']);
+    assert.equal(dispatch.dnMatchCount, 0);
+    assert.equal(vm.runInContext('formatDeliveryProgress(dnChecklist.ITEM)', dispatch), '48 / 96 Set · 1 CTN picked');
+    assert.equal(dispatch.lastScanData, null);
+    console.log('Delivery Note IDs, dispatch restore, and exact scan reversal passed.');
+}
+
+testDispatchRecovery().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

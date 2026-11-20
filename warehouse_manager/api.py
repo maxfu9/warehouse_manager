@@ -13,6 +13,8 @@ from hrms.hr.doctype.employee_checkin.employee_checkin import validate_active_em
 from urllib.parse import unquote
 import re
 
+from warehouse_manager.dispatch import get_delivery_note_progress, scanner_progress
+
 DEFAULT_SCAN_COOLDOWN_SECONDS = 60
 DEFAULT_ALLOWED_RADIUS_METERS = 100
 SIGNED_QR_PREFIX = "msqr1"
@@ -366,72 +368,30 @@ def get_meta_lists(token=None):
 
 
 @frappe.whitelist(allow_guest=True)
-def get_delivery_note_details(token, dn_id):
+def get_delivery_note_details(token, dn_id, include_completed=0):
 	try:
-		if not token or token == "null" or token == "undefined":
+		if not token or token in ("null", "undefined"):
 			frappe.throw(_("Scanner passcode is required. Please log in again."), frappe.PermissionError)
-			
 		validate_token(token)
-		dn_id = unquote((dn_id or "").strip())
-		
-		# Extract DN ID from URL if necessary
-		if "/" in dn_id:
-			match = re.search(r"(?:Delivery Note|delivery-note)/([^?/\s]+)", dn_id, re.IGNORECASE)
-			if match:
-				dn_id = match.group(1)
-
+		dn_id = normalize_delivery_note_id(dn_id)
 		if not frappe.db.exists("Delivery Note", dn_id):
 			frappe.throw(_("Delivery Note {0} not found in database").format(dn_id))
 
 		dn = frappe.get_doc("Delivery Note", dn_id)
 		if dn.docstatus == 2:
 			frappe.throw(_("Delivery Note {0} is cancelled").format(dn_id))
-
-		items = {}
-		for item in dn.items:
-			if item.item_code not in items:
-				items[item.item_code] = {"item_code": item.item_code, "qty": 0, "item_name": item.item_name, "scanned_qty": 0}
-			items[item.item_code]["qty"] += flt(item.qty)
-
-		# Use Stock Log (actual scanner logs) to find already processed items
-		processed_logs = frappe.db.sql(
-			"""
-			SELECT item, qty
-			FROM `tabStock Log`
-			WHERE delivery_note = %(delivery_note)s
-				AND type = 'Out'
-				AND IFNULL(movement_status, 'Logged') != 'Cancelled'
-			""",
-			{"delivery_note": dn_id},
-			as_dict=True,
-		)
-		for log in processed_logs:
-			if log.item in items:
-				# COUNT records (scans) instead of summing qty to match carton workflow
-				items[log.item]["scanned_qty"] += 1
-
-		# SMART VALIDATION: Check if DN is already fully scanned (all items met target scan count)
-		if items:
-			all_done = True
-			for code, it in items.items():
-				if flt(it["scanned_qty"]) < flt(it["qty"]):
-					all_done = False
-					break
-			
-			if all_done:
-				frappe.throw(_("ALREADY DISPATCHED: Delivery Note {0} has already been fully scanned.").format(dn_id))
-
-		return {
-			"dn_id": dn_id,
-			"customer": dn.customer,
-			"items": items
-		}
+		if dn.is_return:
+			frappe.throw(_("A return Delivery Note cannot be picked for outbound dispatch."))
+		items = {code: scanner_progress(item) for code, item in get_delivery_note_progress(dn_id).items()}
+		if not items:
+			frappe.throw(_("Delivery Note {0} has no stock items to pick.").format(dn_id))
+		complete = all(item["scanned_qty"] >= item["qty"] for item in items.values())
+		if complete and not cint(include_completed):
+			frappe.throw(_("ALREADY DISPATCHED: Delivery Note {0} has already been fully scanned.").format(dn_id))
+		return {"dn_id": dn_id, "customer": dn.customer, "items": items, "complete": complete}
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), "Scanner Delivery Note Details Error")
-		return {
-			"status": "error",
-			"message": get_public_error_message(e)
-		}
+		return {"status": "error", "message": get_public_error_message(e)}
 
 
 def normalize_delivery_note_id(delivery_note):
@@ -458,42 +418,6 @@ def get_locked_carton(carton_no):
 		as_dict=True,
 	)
 	return rows[0] if rows else None
-
-
-def get_delivery_note_item_targets(delivery_note):
-	rows = frappe.db.sql(
-		"""
-		SELECT item_code, SUM(qty) AS qty
-		FROM `tabDelivery Note Item`
-		WHERE parent = %(delivery_note)s
-		GROUP BY item_code
-		""",
-		{"delivery_note": delivery_note},
-		as_dict=True,
-	)
-	return {
-		(row.item_code or "").strip().upper(): flt(row.qty)
-		for row in rows
-		if row.item_code
-	}
-
-
-def get_active_out_scan_count(delivery_note, item_code):
-	if not delivery_note or not item_code:
-		return 0
-
-	return len(frappe.db.sql(
-		"""
-		SELECT name
-		FROM `tabStock Log`
-		WHERE delivery_note = %(delivery_note)s
-			AND item = %(item_code)s
-			AND type = 'Out'
-			AND IFNULL(movement_status, 'Logged') != 'Cancelled'
-		FOR UPDATE
-		""",
-		{"delivery_note": delivery_note, "item_code": item_code},
-	))
 
 
 def get_stock_status_for_log_type(log_type):
@@ -691,8 +615,7 @@ def handle_stock_log(**kwargs):
 			qty = qty_from_scan or 1
 			uom = frappe.db.get_value("Item", item_code, "stock_uom") if item_code else None
 
-		curr_item = str(item_code or "").strip().upper()
-		if not curr_item:
+		if not str(item_code or "").strip():
 			if not params.get("item_code"):
 				return {
 					"status": "error",
@@ -700,21 +623,7 @@ def handle_stock_log(**kwargs):
 					"needs_item_selection": True,
 				}
 
-		if delivery_note:
-			clean_dn = normalize_delivery_note_id(delivery_note)
-			if not frappe.db.exists("Delivery Note", clean_dn):
-				frappe.throw(_("Delivery Note {0} not found in database").format(clean_dn))
-			if frappe.db.get_value("Delivery Note", clean_dn, "docstatus") == 2:
-				frappe.throw(_("Delivery Note {0} is cancelled").format(clean_dn))
-
-			dn_items = get_delivery_note_item_targets(clean_dn)
-			if curr_item not in dn_items:
-				frappe.throw(_("WRONG PRODUCT: Item {0} not matched with DN {1}").format(curr_item, clean_dn))
-
-			target_qty = dn_items[curr_item]
-			current_scans = get_active_out_scan_count(clean_dn, item_code)
-			if current_scans >= flt(target_qty):
-				frappe.throw(_("TARGET REACHED: Item {0} is already fully picked ({1}/{1} cartons).").format(curr_item, int(target_qty)))
+		clean_dn = delivery_note
 
 		current_status = (c.status if c else None) or "New"
 		if log_type == "In" and current_status == "In Stock":
@@ -784,11 +693,15 @@ def handle_stock_log(**kwargs):
 				"creation_type": "Scanner",
 			})
 			# New inbound cartons are created by a validated scanner session.
-			new_c.insert(ignore_permissions=True)
+			new_c.insert(ignore_permissions=True, set_name=carton_no)
 
 		new_status = sync_carton_status_from_latest_log(carton_no) or new_status
 
 		return {
+			"stock_log": doc.name,
+			"scan_session": scan_session,
+			"delivery_note": clean_dn,
+			"delivery_progress": doc.flags.delivery_progress,
 			"status": "success",
 			"item": item_code or carton_no,
 			"item_name": item_name or item_code or carton_no,
@@ -855,40 +768,67 @@ def log_batch():
 
 
 @frappe.whitelist(allow_guest=True)
-def revert_stock_log(token, carton_no, delivery_note):
-	"""Cancel the latest Out log for scanner Undo while preserving audit history."""
+def revert_stock_log(token, carton_no=None, delivery_note=None, stock_log=None, session_key=None):
+	"""Reverse a specific scanner dispatch while preserving audit history."""
+	from warehouse_manager.scanner_sessions import get_scan_session_summary, lock_scan_session, validate_session_key
+	from warehouse_manager.stock_queries import active_log, latest_active_log, lock_delivery_note
+
 	validate_token(token)
+	if stock_log:
+		candidate = frappe.db.get_value("Stock Log", {"name": stock_log, "type": "Out"},
+			["name", "carton_no", "delivery_note", "scan_session"], as_dict=True)
+		if not candidate or not session_key or candidate.scan_session != validate_session_key(session_key):
+			frappe.throw(_("This dispatch scan is not part of the current session."))
+	else:
+		# Accept the previous scanner's carton/DN request during upgrades.
+		clean_dn = normalize_delivery_note_id(delivery_note) if delivery_note not in (None, "null", "undefined") else ""
+		rows = frappe.db.sql(f"""
+			SELECT name, carton_no, delivery_note, scan_session FROM `tabStock Log` sl
+			WHERE carton_no = %s AND type = 'Out' AND {active_log('sl')}
+				AND IFNULL(delivery_note, '') = %s
+			ORDER BY COALESCE(scan_time, creation) DESC, creation DESC, name DESC LIMIT 1
+		""", ((carton_no or "").strip(), clean_dn), as_dict=True)
+		if not rows:
+			frappe.throw(_("No matching scan found to undo for carton {0}").format(carton_no))
+		candidate = rows[0]
 
-	clean_dn = normalize_delivery_note_id(delivery_note) if delivery_note else None
-	latest_log = frappe.db.sql(
-		"""
-		SELECT name
-		FROM `tabStock Log`
-		WHERE carton_no = %(carton_no)s
-			AND type = 'Out'
-			AND IFNULL(movement_status, 'Logged') != 'Cancelled'
-			AND (%(delivery_note)s IS NULL OR delivery_note = %(delivery_note)s)
-		ORDER BY creation DESC
-		LIMIT 1
-		""",
-		{"carton_no": (carton_no or "").strip(), "delivery_note": clean_dn},
-		as_dict=True,
-	)
-	if not latest_log:
-		frappe.throw(_("No matching scan found to undo for carton {0}").format(carton_no))
-
-	latest_doc = frappe.get_doc("Stock Log", latest_log[0].name)
-	latest_doc.movement_status = "Cancelled"
-	latest_doc.validation_message = _("Cancelled by scanner undo")
-	# Scanner token validation is the trust boundary for undo; stock operators can reverse
-	# scanner mistakes without requiring Desk write permission on Stock Log.
-	latest_doc.save(ignore_permissions=True)
-	new_status = sync_carton_status_from_latest_log(latest_doc.carton_no)
-	frappe.db.commit()
+	lock_scan_session(candidate.scan_session, "Out")
+	if candidate.delivery_note:
+		lock_delivery_note(candidate.delivery_note)
+	carton = get_locked_carton(candidate.carton_no)
+	doc = frappe.get_doc("Stock Log", candidate.name, for_update=True)
+	if doc.type != "Out" or any(doc.get(field) != candidate.get(field) for field in
+			("carton_no", "delivery_note", "scan_session")):
+		frappe.throw(_("This scan has changed. Review it in Stock Log."))
+	if doc.posted_stock_entry or doc.movement_status == "Posted":
+		frappe.throw(_("Posted stock movements must be reversed in ERPNext."))
+	if doc.movement_status != "Cancelled":
+		latest = frappe.db.sql(f"""
+			SELECT sl.name FROM `tabStock Log` sl
+			WHERE sl.carton_no = %s AND {latest_active_log('sl')}
+			LIMIT 1 FOR UPDATE
+		""", (doc.carton_no,))
+		if not latest or latest[0][0] != doc.name:
+			frappe.throw(_("This carton has a later movement. Review it in Stock Log."))
+		doc.movement_status = "Cancelled"
+		doc.validation_message = _("Cancelled by scanner undo")
+		doc.save(ignore_permissions=True)
+		carton = get_locked_carton(doc.carton_no)
+	delivery_progress = None
+	if doc.delivery_note:
+		progress = get_delivery_note_progress(doc.delivery_note, doc.item, for_update=True)
+		if progress:
+			delivery_progress = scanner_progress(next(iter(progress.values())))
+	if not stock_log:
+		# The legacy client sends a GET, which Frappe does not auto-commit.
+		frappe.db.commit()
 	return {
 		"status": "success",
 		"message": _("Scan undone successfully."),
-		"carton_status": new_status,
+		"carton_status": carton.status if carton else None,
+		"delivery_note": doc.delivery_note,
+		"delivery_progress": delivery_progress,
+		"session": get_scan_session_summary(doc.scan_session, for_update=True) if stock_log else None,
 	}
 
 

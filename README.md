@@ -101,6 +101,13 @@ Scanner Control > Resume Saved Session accepts an open Session ID from Desk.
 Existing browser-only scans remain visible until the first new session; older
 Stock Logs are not assigned to invented historical sessions.
 
+For Delivery Note picking, Carton / CTN lines use one carton per scan. Other
+lines use the scanned carton contents in the Delivery Note's UOM, using Item
+conversions where needed. When the same item has lines in different units,
+the checklist combines them in the stock UOM. The checklist also shows how
+many cartons were picked. Undo reverses the selected scan in the open
+dispatch session and reloads its totals.
+
 **Warehouse Exceptions** lists carton status mismatches, missing tracking
 records, missing partners/sources, and inactive stock. It shows up to 500 rows
 and supports item, carton, and inactivity filters. Cancelled Stock Logs are
@@ -112,6 +119,7 @@ Regression checks:
 python3 -m unittest discover -s warehouse_manager/tests -p 'test_*.py'
 node warehouse_manager/tests/test_scanner_controls.cjs
 bench --site <site-name> execute warehouse_manager.tests.stock_regressions.run
+bench --site <test-site> execute warehouse_manager.tests.dispatch_regressions.run
 ```
 
 The database regression uses connection-local temporary tables and leaves

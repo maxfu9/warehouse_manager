@@ -3,6 +3,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, now_datetime
 
+from warehouse_manager.dispatch import carton_quantity, get_delivery_note_progress, scanner_progress
+
 
 CANCELLED_STATUS = "Cancelled"
 
@@ -34,7 +36,7 @@ class StockLog(Document):
 	def is_status_only_update(self):
 		if self.is_new():
 			return False
-		fields_that_change_stock = ("type", "carton_no", "item", "qty", "delivery_note", "source_type")
+		fields_that_change_stock = ("type", "carton_no", "item", "qty", "uom", "delivery_note", "source_type")
 		return self.has_value_changed("movement_status") and not any(
 			self.has_value_changed(fieldname) for fieldname in fields_that_change_stock
 		)
@@ -84,43 +86,30 @@ class StockLog(Document):
 		if self.type != "Out":
 			self.delivery_note = None
 			return
-
-		if not self.delivery_note:
+		if not self.delivery_note or self.movement_status == CANCELLED_STATUS:
 			return
-		if not frappe.db.exists("Delivery Note", self.delivery_note):
-			frappe.throw(_("Delivery Note {0} not found").format(self.delivery_note))
-		if frappe.db.get_value("Delivery Note", self.delivery_note, "docstatus") == 2:
-			frappe.throw(_("Delivery Note {0} is cancelled").format(self.delivery_note))
+		if self.is_status_only_update() and self.get_doc_before_save().movement_status != CANCELLED_STATUS:
+			return
+		dn = frappe.db.get_value("Delivery Note", self.delivery_note, ["docstatus", "customer", "is_return"], as_dict=True)
+		if not dn or dn.docstatus == 2:
+			frappe.throw(_("Delivery Note {0} is missing or cancelled").format(self.delivery_note))
+		if dn.is_return:
+			frappe.throw(_("A return Delivery Note cannot be picked for outbound dispatch."))
 
-		target_qty = frappe.db.sql(
-			"""
-			SELECT SUM(qty)
-			FROM `tabDelivery Note Item`
-			WHERE parent = %(delivery_note)s AND item_code = %(item_code)s
-			""",
-			{"delivery_note": self.delivery_note, "item_code": self.item},
-		)[0][0]
-		if flt(target_qty) <= 0:
-			frappe.throw(_("Item {0} is not part of Delivery Note {1}").format(self.item, self.delivery_note))
-
-		current_scans = len(frappe.db.sql(
-			"""
-			SELECT name
-			FROM `tabStock Log`
-			WHERE delivery_note = %(delivery_note)s
-				AND item = %(item)s
-				AND type = 'Out'
-				AND IFNULL(movement_status, 'Logged') != 'Cancelled'
-				AND name != %(name)s
-			FOR UPDATE
-			""",
-			{"delivery_note": self.delivery_note, "item": self.item, "name": self.name or ""},
-		))
-		if current_scans >= flt(target_qty):
-			frappe.throw(_("Target quantity reached for Item {0} on Delivery Note {1}").format(self.item, self.delivery_note))
-
-		if not self.customer:
-			self.customer = frappe.db.get_value("Delivery Note", self.delivery_note, "customer")
+		progress = get_delivery_note_progress(self.delivery_note, self.item, self.name, for_update=True)
+		if not progress:
+			frappe.throw(_("WRONG PRODUCT: Item {0} is not on Delivery Note {1}.").format(self.item, self.delivery_note))
+		target = next(iter(progress.values()))
+		remaining = flt(target["qty"] - target["scanned_qty"], 6)
+		quantity = flt(carton_quantity(target, self.qty, self.uom), 6)
+		if quantity <= 0 or quantity > remaining:
+			frappe.throw(_("Item {0}: carton contains {1} {2}, and {3} {2} remain on Delivery Note {4}.").format(
+				self.item, quantity, target["uom"], max(remaining, 0), self.delivery_note
+			))
+		target["scanned_qty"] = flt(target["scanned_qty"] + quantity, 6)
+		target["scanned_cartons"] += 1
+		self.flags.delivery_progress = scanner_progress(target)
+		self.customer = dn.customer
 
 	def validate_carton_sequence(self):
 		if not self.carton_no or self.movement_status == CANCELLED_STATUS:

@@ -116,6 +116,15 @@ class TestDeskSetup(unittest.TestCase):
 				self.assertEqual([(r['label'], r.get('link_to')) for r in definition['items']],
 					[(r['label'], r.get('link_to')) for r in actual.items])
 
+	def test_dashboard_scanner_shortcut_uses_the_workspace_url_field(self):
+		root = Path(__file__).resolve().parents[1]
+		path = root / "warehouse_management_hub/workspace/europlast_stock_log/europlast_stock_log.json"
+		workspace = json.loads(path.read_text())
+		shortcut = next(row for row in workspace["shortcuts"] if row["label"] == "Open Stock Scanner")
+		self.assertEqual(shortcut["type"], "URL")
+		self.assertEqual(shortcut["url"], "/stock-scanner")
+		self.assertNotIn("link_to", shortcut)
+
 
 if __name__ == "__main__":
 	unittest.main()

@@ -45,19 +45,41 @@ def get_scan_session(session_key, token=None):
 	from warehouse_manager.api import validate_token
 
 	validate_token(token)
-	key = validate_session_key(session_key)
-	if not frappe.db.exists("Warehouse Scan Session", key):
-		return None
-	session = frappe.get_doc("Warehouse Scan Session", key)
-	items = frappe.db.sql("""
-		SELECT sl.item, COALESCE(i.item_name, sl.item) AS name, SUM(sl.qty) AS qty, COUNT(*) AS scans
-		FROM `tabStock Log` sl LEFT JOIN `tabItem` i ON i.name = sl.item
-		WHERE sl.scan_session = %s AND IFNULL(sl.movement_status, 'Logged') != 'Cancelled'
-		GROUP BY sl.item, i.item_name
+	return get_scan_session_summary(validate_session_key(session_key))
+
+
+def get_scan_session_summary(key, for_update=False):
+	lock = "FOR UPDATE" if for_update else ""
+	sessions = frappe.db.sql(f"""
+		SELECT mode, status, source_type, supplier, customer
+		FROM `tabWarehouse Scan Session` WHERE name = %s {lock}
 	""", (key,), as_dict=True)
+	if not sessions:
+		return None
+	session = sessions[0]
+	rows = frappe.db.sql(f"""
+		SELECT item, qty, type, carton_no, customer FROM `tabStock Log`
+		WHERE scan_session = %s AND IFNULL(movement_status, 'Logged') != 'Cancelled'
+		ORDER BY COALESCE(scan_time, creation), creation, name {lock}
+	""", (key,), as_dict=True)
+	items = {}
+	customer_cartons = {}
+	for row in rows:
+		if row.item not in items:
+			items[row.item] = {
+				"item": row.item,
+				"name": frappe.get_cached_value("Item", row.item, "item_name") or row.item,
+				"qty": 0, "scans": 0,
+			}
+		items[row.item]["qty"] += row.qty or 0
+		items[row.item]["scans"] += 1
+		if row.type == "Out" and row.customer:
+			customer_cartons[row.customer] = customer_cartons.get(row.customer, 0) + 1
 	return {"session_key": key, "mode": session.mode, "status": session.status,
 		"source_type": session.source_type, "supplier": session.supplier, "customer": session.customer,
-		"items": items, "cartons": sum(row.scans for row in items)}
+		"items": list(items.values()), "cartons": len(rows),
+		"outbound_cartons": [row.carton_no for row in rows if row.type == "Out"],
+		"customer_cartons": customer_cartons}
 
 
 @frappe.whitelist(allow_guest=True)
