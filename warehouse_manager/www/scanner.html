@@ -690,12 +690,18 @@
 
         @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
 
-        #wizard-overlay {
+        #wizard-overlay, #scanner-login-overlay {
             position: fixed; inset: 0; background: var(--bg);
             z-index: 5000; display: flex; flex-direction: column;
             padding: 40px 30px; transform: translateX(0);
             transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
         }
+        #wizard-overlay, #scanner-login-overlay[hidden] { display: none; }
+        #scanner-login-overlay .wizard-btn { margin-top: 0; text-decoration: none; }
+        #scanner-login-overlay .attendance-link { color: #93c5fd; margin-top: 20px; }
+        body[data-scanner-mode="attendance"] [data-warehouse-only],
+        body:not([data-scanner-mode="attendance"]) [data-attendance-only] { display: none !important; }
+        #scanner-current-operator { color: #cbd5e1; font-size: 0.85rem; }
         #wizard-overlay.hide { transform: translateX(-100%); }
 
         .wizard-step { display: none; flex-direction: column; align-items: center; text-align: center; height: 100%; }
@@ -1027,12 +1033,23 @@
     </button>
 </div>
 
+<div id="scanner-login-overlay">
+    <div class="wizard-step active">
+        <h1 class="wizard-title">Warehouse Scanner</h1>
+        <p id="scanner-login-message" class="wizard-desc" role="status">Checking your ERPNext login…</p>
+        <a id="scanner-login-link" class="wizard-btn" href="/login?redirect-to=%2Fstock-scanner" hidden>Sign in to ERPNext</a>
+        <button id="scanner-login-switch" class="wizard-btn" type="button" onclick="switchScannerOperator()" hidden>Use another ERPNext account</button>
+        <a class="attendance-link" href="/stock-scanner?mode=attendance">Open attendance scanner</a>
+    </div>
+</div>
+
 <div id="wizard-overlay">
     <div class="wizard-step active" id="step-setup">
         <svg class="wizard-icon" viewBox="0 0 128 128"><rect width="128" height="128" rx="30" fill="#3b82f6"/><path d="M40 40h48v48H40z" fill="none" stroke="#fff" stroke-width="8"/><path d="M30 64h68M64 30v68" stroke="#fff" stroke-width="6" stroke-linecap="round"/></svg>
-        <div class="wizard-title">Scanner Setup</div>
-        <div class="wizard-desc">Enter your scanner passcode and start scanning. Everything else can be changed later from Scanner Control.</div>
-        <input type="password" id="wiz-passcode" class="wizard-input" placeholder="Scanner Passcode" inputmode="numeric">
+        <div class="wizard-title">Attendance Scanner Setup</div>
+        <div class="wizard-desc">Enter the attendance scanner passcode to scan employee QR cards.</div>
+        <label class="setting-label" for="wiz-passcode">Attendance scanner passcode</label>
+        <input type="password" id="wiz-passcode" class="wizard-input" inputmode="numeric">
         <div style="width: 100%; padding: 18px; background: rgba(255,255,255,0.05); border-radius: 16px; margin-bottom: 20px;">
             <div class="setting-row" style="border: none; padding: 0;">
                 <div>
@@ -1049,16 +1066,17 @@
     </div>
 </div>
 
-<div class="app-container">
+<div class="app-container" inert>
     <div class="status-header">
         <div class="header-top">
             <div style="display: flex; gap: 10px; align-items: center;">
                 <div class="mode-indicator" id="mode-display" onclick="toggleSettings()">INBOUND</div>
-                <div class="session-badge" id="session-display" style="display: none;" onclick="confirmResetSession()">LOT: 0</div>
+                <div class="session-badge" id="session-display" style="display: none;" onclick="confirmResetSession()" data-warehouse-only>LOT: 0</div>
             </div>
             <div class="dn-badge" id="active-dn-display" style="display: none;">FIX DN</div>
         </div>
-        <div class="header-bottom" id="header-entity-row" onclick="promptEntityAction()">
+        <div id="scanner-current-operator" data-warehouse-only></div>
+        <div class="header-bottom" id="header-entity-row" onclick="promptEntityAction()" data-warehouse-only>
             <div class="entity-badge">
                 <span id="entity-icon">📍</span>
                 <span id="entity-name">SELECT CUSTOMER</span>
@@ -1176,7 +1194,7 @@
                 </div>
                 <div id="checklist-items"></div>
             </div>
-            <div class="summary-card" id="session-summary-card">
+            <div class="summary-card" id="session-summary-card" data-warehouse-only>
                 <div class="summary-head">
                     <div>
                         <div class="summary-title" id="session-summary-title">Session Summary</div>
@@ -1234,6 +1252,7 @@
         <button onclick="toggleSettings()" style="background: none; border: none; color: var(--primary); font-size: 1.2rem;">&times;</button>
     </div>
     <div class="settings-grid">
+        <div class="settings-grid" style="margin-top: 0;" data-warehouse-only>
         <div class="settings-section-title">Workflow</div>
         <div class="setting-box">
             <span class="setting-label">Stock Mode</span>
@@ -1279,6 +1298,7 @@
             </div>
         </div>
         <datalist id="item-list"></datalist>
+        </div>
         <div class="settings-section-title">Device</div>
         <div class="setting-row">
             <div>
@@ -1291,21 +1311,87 @@
             </label>
         </div>
 
-        <div class="setting-row" style="margin-top: 10px;">
+        <div class="setting-row" style="margin-top: 10px;" data-attendance-only>
             <div style="width: 100%;">
-                <div style="font-weight: 600; color: white; margin-bottom: 5px;">Passcode</div>
-                <input type="password" id="global-passcode" class="wizard-input" style="padding: 10px; font-size: 0.9rem;" onchange="localStorage.setItem('scanner_passcode', this.value)">
+                <label for="global-passcode" style="display:block; font-weight: 600; color: white; margin-bottom: 5px;">Attendance scanner passcode</label>
+                <input type="password" id="global-passcode" class="wizard-input" style="padding: 10px; font-size: 0.9rem;" onchange="scannerStorage.setItem('scanner_passcode', this.value)">
             </div>
         </div>
         <div class="settings-actions">
             <button class="secondary-btn" onclick="restartScanner('manual')">Restart Camera</button>
-            <button class="secondary-btn" onclick="resetWizard()">Reset Setup</button>
-            <button class="secondary-btn" onclick="resumeSavedSession()">Resume Saved Session</button>
+            <button class="secondary-btn" onclick="resetWizard()" data-attendance-only>Reset Attendance Setup</button>
+            <button class="secondary-btn" onclick="resumeSavedSession()" data-warehouse-only>Resume Saved Session</button>
+            <button class="secondary-btn" onclick="switchScannerOperator()" data-warehouse-only>Switch Operator</button>
             <button class="primary-btn" onclick="toggleSettings()">Done</button>
         </div>
     </div>
+</div>
 
 <script>
+    const scannerQuery = new URLSearchParams(window.location.search);
+    const attendanceOnly = scannerQuery.get('mode') === 'attendance' || scannerQuery.has('token');
+    const warehouseLoginUrl = '/login?redirect-to=%2Fstock-scanner';
+    const deviceSessionKeys = new Set(['scanner_mode', 'scanner_server_session_In', 'scanner_server_session_Out']);
+    let scannerIdentity = null;
+    let scannerStorage;
+    let scannerReady = false;
+
+    function createScannerStorage(storage, user, attendance) {
+        const scope = attendance ? 'attendance' : user;
+        const keyFor = key => !attendance && deviceSessionKeys.has(key)
+            ? key : `warehouse-scanner:${scope}:${key}`;
+        return {
+            getItem: key => storage.getItem(keyFor(key)),
+            setItem: (key, value) => storage.setItem(keyFor(key), value),
+            removeItem: key => storage.removeItem(keyFor(key)),
+        };
+    }
+
+    function showScannerLogin(message, canSwitch = false) {
+        scannerReady = false;
+        document.querySelector('.app-container').inert = true;
+        document.getElementById('scanner-login-message').textContent = message;
+        document.getElementById('scanner-login-link').hidden = canSwitch;
+        document.getElementById('scanner-login-switch').hidden = !canSwitch;
+        document.getElementById('scanner-login-overlay').hidden = false;
+    }
+
+    async function scannerFetch(url, options = {}, needsWarehouseLogin = false) {
+        const headers = new Headers(options.headers);
+        if (scannerIdentity?.csrf_token) headers.set('X-Frappe-CSRF-Token', scannerIdentity.csrf_token);
+        if (needsWarehouseLogin && scannerIdentity?.user) {
+            headers.set('X-Warehouse-Operator', encodeURIComponent(scannerIdentity.user));
+        }
+        const response = await fetch(url, {...options, headers, credentials: 'same-origin', cache: 'no-store'});
+        if (needsWarehouseLogin && !response.ok) {
+            const authError = response.status === 401 || response.status === 403
+                || (response.status === 400 && (await response.clone().json().catch(() => null))?.exc_type === 'CSRFTokenError');
+            if (authError) {
+                scannerIdentity = null;
+                showScannerLogin('Your ERPNext session ended or changed. Sign in again to keep scanning.');
+                stopScanner();
+            }
+        }
+        return response;
+    }
+
+    async function switchScannerOperator() {
+        if (scanRequestInFlight || sessionRestoreInFlight) {
+            showStatus('SCAN IN PROGRESS', 'Wait for the current scan before switching operator.', 'warning');
+            return;
+        }
+        if (!confirm('Sign out of ERPNext on this device and switch operator?')) return;
+        try {
+            const response = await scannerFetch('/api/method/logout', {method: 'POST'});
+            if (!response.ok) throw new Error('Could not sign out. Reload the scanner and try again.');
+            scannerReady = false;
+            await stopScanner();
+            window.location.assign(warehouseLoginUrl);
+        } catch (error) {
+            showScannerLogin(error.message, !!scannerIdentity?.user);
+        }
+    }
+
     let html5QrCode;
     let stockMode = 'Delivery';
     let activeDN = null;
@@ -1318,24 +1404,22 @@
     let customersData = [];
     let itemsData = [];
     
-    // Truck & Mapping Counters
-    let truckTotal = parseInt(localStorage.getItem('scanner_truck_total') || '0');
-    let mappingCount = parseInt(localStorage.getItem('scanner_mapping_count') || '0');
-    let summaryScope = localStorage.getItem('scanner_summary_scope') || 'In';
-    let activeCustomer = localStorage.getItem('active_customer_id') || '';
-    let activeCustomerName = localStorage.getItem('active_customer_name') || '';
-    let activeInboundSource = JSON.parse(localStorage.getItem('active_inbound_source') || 'null');
-    let outboundBlocked = JSON.parse(localStorage.getItem('scanner_blocked_history') || '[]');
-    let outboundSessionCartons = JSON.parse(localStorage.getItem('scanner_outbound_cartons') || '[]');
-
-    let sessionItems = JSON.parse(localStorage.getItem('scanner_session_items') || '{}');
+    let truckTotal = 0;
+    let mappingCount = 0;
+    let summaryScope = 'In';
+    let activeCustomer = '';
+    let activeCustomerName = '';
+    let activeInboundSource = null;
+    let outboundBlocked = [];
+    let outboundSessionCartons = [];
+    let sessionItems = {};
     let history = [];
     let lastScanData = null; // Stores details for the 'Undo' feature
     let autoConfirmTimer = null;
     let countdownInterval = null;
     let pendingScanData = null;
-    let autoConfirmEnabled = localStorage.getItem('scanner_auto_confirm') === 'true';
-    let recentStripExpanded = localStorage.getItem('scanner_recent_expanded') === 'true';
+    let autoConfirmEnabled = false;
+    let recentStripExpanded = false;
     let dnItemsExpanded = false;
     let sessionRestoreInFlight = false;
 
@@ -1343,7 +1427,7 @@
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 10000);
         try {
-            return await fetch(url, {...options, signal: controller.signal});
+            return await scannerFetch(url, {...options, signal: controller.signal}, true);
         } finally {
             clearTimeout(timeout);
         }
@@ -1351,10 +1435,10 @@
 
     function getServerSessionKey(mode) {
         const storageKey = `scanner_server_session_${mode === 'In' ? 'In' : 'Out'}`;
-        let key = localStorage.getItem(storageKey);
+        let key = scannerStorage.getItem(storageKey);
         if (!key) {
             key = crypto.randomUUID();
-            localStorage.setItem(storageKey, key);
+            scannerStorage.setItem(storageKey, key);
         }
         return key;
     }
@@ -1362,14 +1446,14 @@
     function applySavedSession(session) {
         truckTotal = session.cartons;
         sessionItems = Object.fromEntries(session.items.map(item => [item.item, item]));
-        localStorage.setItem('scanner_truck_total', truckTotal);
-        localStorage.setItem('scanner_session_items', JSON.stringify(sessionItems));
+        scannerStorage.setItem('scanner_truck_total', truckTotal);
+        scannerStorage.setItem('scanner_session_items', JSON.stringify(sessionItems));
         if (session.mode === 'Out' && Array.isArray(session.outbound_cartons)) {
             outboundSessionCartons = session.outbound_cartons;
-            localStorage.setItem('scanner_outbound_cartons', JSON.stringify(outboundSessionCartons));
+            scannerStorage.setItem('scanner_outbound_cartons', JSON.stringify(outboundSessionCartons));
         }
         mappingCount = session.mode === 'In' ? truckTotal : (session.customer_cartons?.[activeCustomer] || 0);
-        localStorage.setItem('scanner_mapping_count', mappingCount);
+        scannerStorage.setItem('scanner_mapping_count', mappingCount);
         if (session.mode === 'In') {
             const selection = {source_type: session.source_type, supplier: session.supplier, customer: session.customer};
             if (selection.source_type === 'Production') selection.ui_source_type = 'Internal Production';
@@ -1380,7 +1464,7 @@
     }
 
     async function fetchSavedSession(key) {
-        const query = new URLSearchParams({session_key: key, token: localStorage.getItem('scanner_passcode')});
+        const query = new URLSearchParams({session_key: key});
         const response = await fetchSession(`/api/method/warehouse_manager.scanner_sessions.get_scan_session?${query}`);
         if (!response.ok) throw new Error('Unable to restore saved session');
         return (await response.json()).message;
@@ -1389,18 +1473,18 @@
     async function restoreServerSession() {
         const mode = getSummaryScope();
         const storageKey = `scanner_server_session_${mode}`;
-        const key = localStorage.getItem(storageKey);
-        if (!key || !localStorage.getItem('scanner_passcode')) return;
+        const key = scannerStorage.getItem(storageKey);
+        if (!key || !scannerIdentity?.warehouse_allowed) return;
         sessionRestoreInFlight = true;
         try {
             const session = await fetchSavedSession(key);
-            if (getSummaryScope() !== mode || localStorage.getItem(storageKey) !== key || !session) return;
+            if (getSummaryScope() !== mode || scannerStorage.getItem(storageKey) !== key || !session) return;
             if (session.status === 'Closed') {
-                localStorage.removeItem(storageKey);
+                scannerStorage.removeItem(storageKey);
                 resetSummaryState();
                 if (mode === 'Out') {
                     outboundSessionCartons = [];
-                    localStorage.removeItem('scanner_outbound_cartons');
+                    scannerStorage.removeItem('scanner_outbound_cartons');
                 }
                 renderSessionBadges();
             } else {
@@ -1419,16 +1503,16 @@
             return false;
         }
         const storageKey = `scanner_server_session_${mode}`;
-        const key = localStorage.getItem(storageKey);
+        const key = scannerStorage.getItem(storageKey);
         if (!key) return true;
         try {
             const response = await fetchSession('/api/method/warehouse_manager.scanner_sessions.close_scan_session', {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({session_key: key, token: localStorage.getItem('scanner_passcode')})
+                body: JSON.stringify({session_key: key})
             });
             const result = await response.json();
             if (!response.ok || result.message?.status !== 'success') throw new Error('Could not close the session. Please retry.');
-            localStorage.removeItem(storageKey);
+            scannerStorage.removeItem(storageKey);
             return true;
         } catch (error) {
             showStatus('SESSION ERROR', error.message, 'error');
@@ -1448,9 +1532,9 @@
         try {
             const session = await fetchSavedSession(key);
             if (!session || session.status !== 'Open') throw new Error('Open session not found');
-            localStorage.setItem(`scanner_server_session_${session.mode}`, session.session_key);
+            scannerStorage.setItem(`scanner_server_session_${session.mode}`, session.session_key);
             summaryScope = session.mode;
-            localStorage.setItem('scanner_summary_scope', summaryScope);
+            scannerStorage.setItem('scanner_summary_scope', summaryScope);
             document.getElementById('stock-mode').value = session.mode;
             updateStockMode();
             applySavedSession(session);
@@ -1518,8 +1602,8 @@
     function resetSummaryState() {
         truckTotal = 0;
         sessionItems = {};
-        localStorage.removeItem('scanner_truck_total');
-        localStorage.removeItem('scanner_session_items');
+        scannerStorage.removeItem('scanner_truck_total');
+        scannerStorage.removeItem('scanner_session_items');
     }
 
     function setScannerHealth(label, tone = '') {
@@ -1624,7 +1708,7 @@
     }
 
     function scheduleScannerRecovery(reason = 'recover', delay = 900) {
-        if (!localStorage.getItem('scanner_setup_done') || document.hidden) return;
+        if (!scannerReady || document.hidden) return;
         clearScannerRecoveryTimer();
         setScannerHealth(reason === 'manual' ? 'RESTARTING CAMERA' : 'RECOVERING CAMERA', 'warning');
         scannerRecoveryTimer = setTimeout(() => {
@@ -1633,7 +1717,7 @@
     }
 
     async function startScanner() {
-        if (scannerState === 'starting' || scannerState === 'running') return;
+        if (!scannerReady || scannerState === 'starting' || scannerState === 'running') return;
         clearScannerRecoveryTimer();
         scannerState = 'starting';
         setScannerHealth('STARTING CAMERA', 'warning');
@@ -1681,7 +1765,7 @@
             });
     }
     async function onScanSuccess(decodedText) {
-        if (isScanningBlocked || scanRequestInFlight || sessionRestoreInFlight) return;
+        if (!scannerReady || isScanningBlocked || scanRequestInFlight || sessionRestoreInFlight) return;
         const scanNow = Date.now();
         const isSameCode = decodedText === lastScannedValue;
         const repeatCooldown = isSameCode ? 1800 : 1200;
@@ -1705,6 +1789,11 @@
                 return;
             }
 
+            if (attendanceOnly) {
+                showStatus('EMPLOYEE QR REQUIRED', 'Use the warehouse scanner for cartons and Delivery Notes.', 'warning');
+                return;
+            }
+
             if (dnId || stockMode === 'Delivery') {
                 await handleDeliveryVerification(decodedText, dnId);
                 return;
@@ -1712,16 +1801,8 @@
 
             // 3. Intelligent Workflow (Inbound vs Outbound)
             showStatus("CHECKING", "Fetching carton status...", 'warning');
-            const passcode = localStorage.getItem('scanner_passcode');
-            if (!passcode) {
-                showStatus("SECURITY", "Please re-login (Passcode lost)", 'error');
-                document.getElementById('wizard-overlay').style.display = 'flex';
-                const passcodeInput = document.getElementById('wiz-passcode');
-                if (passcodeInput) passcodeInput.focus();
-                return;
-            }
-
-            const res = await fetch(`/api/method/warehouse_manager.api.check_carton_statuses?token=${passcode}&cartons=${encodeURIComponent(JSON.stringify([decodedText]))}`);
+            const query = new URLSearchParams({cartons: JSON.stringify([decodedText])});
+            const res = await fetchSession(`/api/method/warehouse_manager.api.check_carton_statuses?${query}`);
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
                 const backendMsg = errData.message || (errData._server_messages ? JSON.parse(JSON.parse(errData._server_messages)[0]).message : "Server Rejected Request");
@@ -1735,7 +1816,7 @@
 
             // 4. Strict DN Block (Early Feedback)
             if (stockMode === 'Delivery' && activeDN && status.item && status.item !== 'Unknown') {
-                const dnItems = JSON.parse(localStorage.getItem('scanner_dn_checklist') || '{}');
+                const dnItems = JSON.parse(scannerStorage.getItem('scanner_dn_checklist') || '{}');
                 const itCode = status.item.trim().toUpperCase();
                 if (!dnItems[itCode]) {
                     showStatus("WRONG PRODUCT", `Item ${status.item_name} not matched with DN ${activeDN.dn_id}`, 'error');
@@ -1871,7 +1952,6 @@
     async function fetchDeliveryNote(dnId, includeCompleted = false) {
         const query = new URLSearchParams({
             dn_id: dnId,
-            token: localStorage.getItem('scanner_passcode') || '',
             include_completed: includeCompleted ? '1' : '0'
         });
         const response = await fetchSession(`/api/method/warehouse_manager.api.get_delivery_note_details?${query}`);
@@ -1897,9 +1977,9 @@
         const checklist = Object.values(dnChecklist);
         dnTotalCount = checklist.length;
         dnMatchCount = checklist.filter(item => item.current >= item.target).length;
-        localStorage.setItem('scanner_dn_checklist', JSON.stringify(dnChecklist));
-        localStorage.setItem('scanner_dn_match_count', dnMatchCount);
-        localStorage.setItem('scanner_dn_total_count', dnTotalCount);
+        scannerStorage.setItem('scanner_dn_checklist', JSON.stringify(dnChecklist));
+        scannerStorage.setItem('scanner_dn_match_count', dnMatchCount);
+        scannerStorage.setItem('scanner_dn_total_count', dnTotalCount);
         updateDNBadge();
         renderChecklist();
     }
@@ -1927,7 +2007,7 @@
                 const data = await fetchDeliveryNote(dnId);
                 const isNewDN = activeDN?.dn_id !== data.dn_id;
                 activeDN = data;
-                localStorage.setItem('scanner_active_dn', JSON.stringify(data));
+                scannerStorage.setItem('scanner_active_dn', JSON.stringify(data));
                 document.getElementById('stock-mode').value = 'Delivery';
                 updateStockMode();
                 setMapping('Customer', data.customer, data.customer, isNewDN);
@@ -1970,7 +2050,7 @@
         try {
             const response = await fetchSession('/api/method/warehouse_manager.api.revert_stock_log', {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({token: localStorage.getItem('scanner_passcode'), stock_log, session_key: scan_session})
+                body: JSON.stringify({stock_log, session_key: scan_session})
             });
             const result = await response.json();
             const reversal = result.message;
@@ -1981,7 +2061,7 @@
             }
             lastScanData = null;
             if (reversal.session && getSummaryScope() === 'Out'
-                && localStorage.getItem('scanner_server_session_Out') === scan_session) {
+                && scannerStorage.getItem('scanner_server_session_Out') === scan_session) {
                 applySavedSession(reversal.session);
             }
             if (activeDN && reversal.delivery_note === activeDN.dn_id && reversal.delivery_progress) {
@@ -2030,15 +2110,15 @@
         activeCustomer = '';
         activeCustomerName = '';
         mappingCount = 0;
-        localStorage.removeItem('active_customer_id');
-        localStorage.removeItem('active_customer_name');
-        localStorage.removeItem('scanner_mapping_count');
+        scannerStorage.removeItem('active_customer_id');
+        scannerStorage.removeItem('active_customer_name');
+        scannerStorage.removeItem('scanner_mapping_count');
 
         // PERSIST TRUCK DATA (for multiple DNs in one truck)
-        localStorage.removeItem('scanner_active_dn');
-        localStorage.removeItem('scanner_dn_checklist');
-        localStorage.removeItem('scanner_dn_match_count');
-        localStorage.removeItem('scanner_dn_total_count');
+        scannerStorage.removeItem('scanner_active_dn');
+        scannerStorage.removeItem('scanner_dn_checklist');
+        scannerStorage.removeItem('scanner_dn_match_count');
+        scannerStorage.removeItem('scanner_dn_total_count');
 
         document.getElementById('checklist-dn-id').innerText = 'Delivery Note';
         document.getElementById('checklist-customer').innerText = 'Scan DN to start';
@@ -2062,7 +2142,9 @@
     async function handleAttendance(scan_data) {
         // Attendance scans are blocked until confirmation or cancellation
         try {
-            const response = await fetch(`/api/method/warehouse_manager.api.get_employee_preview?token=${localStorage.getItem('scanner_passcode')}&scan_data=${encodeURIComponent(scan_data)}`);
+            const query = new URLSearchParams({scan_data});
+            if (attendanceOnly) query.set('token', scannerStorage.getItem('scanner_passcode') || '');
+            const response = await scannerFetch(`/api/method/warehouse_manager.api.get_employee_preview?${query}`);
             const msg = await response.json();
             const data = msg.message;
 
@@ -2129,12 +2211,12 @@
         document.getElementById('attendance-confirm-overlay').style.display = 'none';
 
         try {
-            const response = await fetch('/api/method/warehouse_manager.api.mark_attendance', {
+            const response = await scannerFetch('/api/method/warehouse_manager.api.mark_attendance', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     scan_data: scan_data,
-                    token: localStorage.getItem('scanner_passcode')
+                    token: attendanceOnly ? scannerStorage.getItem('scanner_passcode') : null
                 })
             });
             const msg = await response.json();
@@ -2172,7 +2254,7 @@
 
     function updateAutoConfirm(val) {
         autoConfirmEnabled = val;
-        localStorage.setItem('scanner_auto_confirm', val);
+        scannerStorage.setItem('scanner_auto_confirm', val);
         const wToggle = document.getElementById('wizard-auto-confirm');
         const sToggle = document.getElementById('pref-auto-confirm');
         if (wToggle) wToggle.checked = val;
@@ -2183,7 +2265,7 @@
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         history.unshift({ id, name, type, time, action, reason, item_name: name, carton_no: id, success: type === 'success' });
         if (history.length > 20) history.pop();
-        localStorage.setItem('scanner_history', JSON.stringify(history));
+        scannerStorage.setItem('scanner_history', JSON.stringify(history));
         renderHistory();
     }
 
@@ -2230,7 +2312,7 @@
 
     function toggleRecentStrip() {
         recentStripExpanded = !recentStripExpanded;
-        localStorage.setItem('scanner_recent_expanded', recentStripExpanded ? 'true' : 'false');
+        scannerStorage.setItem('scanner_recent_expanded', recentStripExpanded ? 'true' : 'false');
         renderRecentStrip();
     }
 
@@ -2249,7 +2331,7 @@
             time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         });
         if (outboundBlocked.length > 12) outboundBlocked.pop();
-        localStorage.setItem('scanner_blocked_history', JSON.stringify(outboundBlocked));
+        scannerStorage.setItem('scanner_blocked_history', JSON.stringify(outboundBlocked));
         renderBlockedScans();
     }
 
@@ -2284,12 +2366,12 @@
         outboundSessionCartons = [];
         clearInboundSource();
         
-        localStorage.removeItem('scanner_truck_total');
-        localStorage.removeItem('scanner_mapping_count');
-        localStorage.removeItem('scanner_session_items');
-        localStorage.removeItem('scanner_history');
-        localStorage.removeItem('scanner_blocked_history');
-        localStorage.removeItem('scanner_outbound_cartons');
+        scannerStorage.removeItem('scanner_truck_total');
+        scannerStorage.removeItem('scanner_mapping_count');
+        scannerStorage.removeItem('scanner_session_items');
+        scannerStorage.removeItem('scanner_history');
+        scannerStorage.removeItem('scanner_blocked_history');
+        scannerStorage.removeItem('scanner_outbound_cartons');
         
         renderSessionBadges();
         renderHistory();
@@ -2309,7 +2391,7 @@
         if ((res.log_type || res.type || stockMode) === 'Out' && res.carton_no) {
             if (!outboundSessionCartons.includes(res.carton_no)) {
                 outboundSessionCartons.push(res.carton_no);
-                localStorage.setItem('scanner_outbound_cartons', JSON.stringify(outboundSessionCartons));
+                scannerStorage.setItem('scanner_outbound_cartons', JSON.stringify(outboundSessionCartons));
             }
         }
 
@@ -2330,10 +2412,10 @@
         if (history.length > 50) history.pop();
         
         // Persist
-        localStorage.setItem('scanner_truck_total', truckTotal);
-        localStorage.setItem('scanner_mapping_count', mappingCount);
-        localStorage.setItem('scanner_session_items', JSON.stringify(sessionItems));
-        localStorage.setItem('scanner_history', JSON.stringify(history));
+        scannerStorage.setItem('scanner_truck_total', truckTotal);
+        scannerStorage.setItem('scanner_mapping_count', mappingCount);
+        scannerStorage.setItem('scanner_session_items', JSON.stringify(sessionItems));
+        scannerStorage.setItem('scanner_history', JSON.stringify(history));
         
         renderHistory();
         renderSessionBadges();
@@ -2341,11 +2423,21 @@
     }
 
     function hydrateSessionFromStorage() {
-        // Load data from session
-        history = JSON.parse(localStorage.getItem('scanner_history') || '[]');
-        renderSessionBadges();
+        truckTotal = parseInt(scannerStorage.getItem('scanner_truck_total') || '0', 10);
+        mappingCount = parseInt(scannerStorage.getItem('scanner_mapping_count') || '0', 10);
+        summaryScope = scannerStorage.getItem('scanner_summary_scope') || 'In';
+        activeCustomer = scannerStorage.getItem('active_customer_id') || '';
+        activeCustomerName = scannerStorage.getItem('active_customer_name') || '';
+        activeInboundSource = JSON.parse(scannerStorage.getItem('active_inbound_source') || 'null');
+        outboundBlocked = JSON.parse(scannerStorage.getItem('scanner_blocked_history') || '[]');
+        outboundSessionCartons = JSON.parse(scannerStorage.getItem('scanner_outbound_cartons') || '[]');
+        sessionItems = JSON.parse(scannerStorage.getItem('scanner_session_items') || '{}');
+        history = JSON.parse(scannerStorage.getItem('scanner_history') || '[]');
+        autoConfirmEnabled = scannerStorage.getItem('scanner_auto_confirm') === 'true';
+        recentStripExpanded = scannerStorage.getItem('scanner_recent_expanded') === 'true';
+        selectedBranch = scannerStorage.getItem('last_inbound_source') || 'Production';
         renderHistory();
-        fetchMetadata();
+        renderRecentStrip();
     }
 
     function setMapping(type, id, name, resetMappingCount = true) {
@@ -2353,9 +2445,9 @@
         activeCustomerName = name;
         if (resetMappingCount) mappingCount = 0;
         
-        localStorage.setItem('active_customer_id', id);
-        localStorage.setItem('active_customer_name', name);
-        localStorage.setItem('scanner_mapping_count', mappingCount);
+        scannerStorage.setItem('active_customer_id', id);
+        scannerStorage.setItem('active_customer_name', name);
+        scannerStorage.setItem('scanner_mapping_count', mappingCount);
         
         document.getElementById('customer-input').value = name;
         renderSessionBadges();
@@ -2509,9 +2601,9 @@
             mappingCount = 0;
             sessionItems = {};
             clearInboundSource();
-            localStorage.removeItem('scanner_truck_total');
-            localStorage.removeItem('scanner_mapping_count');
-            localStorage.removeItem('scanner_session_items');
+            scannerStorage.removeItem('scanner_truck_total');
+            scannerStorage.removeItem('scanner_mapping_count');
+            scannerStorage.removeItem('scanner_session_items');
             renderSessionBadges();
             showStatus("RESET", "Truck statistics cleared", 'warning');
         }
@@ -2633,13 +2725,13 @@
             activeCustomerName = '';
             mappingCount = 0;
             
-            localStorage.removeItem('scanner_active_dn');
-            localStorage.removeItem('scanner_dn_checklist');
-            localStorage.removeItem('scanner_dn_match_count');
-            localStorage.removeItem('scanner_dn_total_count');
-            localStorage.removeItem('active_customer_id');
-            localStorage.removeItem('active_customer_name');
-            localStorage.removeItem('scanner_mapping_count');
+            scannerStorage.removeItem('scanner_active_dn');
+            scannerStorage.removeItem('scanner_dn_checklist');
+            scannerStorage.removeItem('scanner_dn_match_count');
+            scannerStorage.removeItem('scanner_dn_total_count');
+            scannerStorage.removeItem('active_customer_id');
+            scannerStorage.removeItem('active_customer_name');
+            scannerStorage.removeItem('scanner_mapping_count');
             
             renderSessionBadges();
             renderChecklist();
@@ -2665,11 +2757,12 @@
 
         modeEl.disabled = false; // Never lock the user out of their tools
         stockMode = modeEl.value;
+        scannerStorage.setItem('scanner_mode', stockMode);
         const nextSummaryScope = getSummaryScope(stockMode);
         if (summaryScope !== nextSummaryScope) {
             resetSummaryState();
             summaryScope = nextSummaryScope;
-            localStorage.setItem('scanner_summary_scope', summaryScope);
+            scannerStorage.setItem('scanner_summary_scope', summaryScope);
             restoreServerSession();
         }
 
@@ -2721,8 +2814,7 @@
 
     async function fetchMetadata() {
         try {
-            const passcode = localStorage.getItem('scanner_passcode');
-            const response = await fetch(`/api/method/warehouse_manager.api.get_meta_lists?token=${encodeURIComponent(passcode)}`);
+            const response = await fetchSession('/api/method/warehouse_manager.api.get_meta_lists');
             const r = await response.json();
             const meta = r.message || {};
             
@@ -2748,97 +2840,121 @@
         if (id) onScanSuccess(id);
     }
 
-    function finishWizard() {
-        const passcode = (document.getElementById('wiz-passcode')?.value || '').trim();
-        if (!passcode) {
-            alert("Enter Passcode");
-            return;
-        }
-        localStorage.setItem('scanner_passcode', passcode);
-        localStorage.setItem('scanner_setup_done', 'true');
-        localStorage.setItem('scanner_mode', 'Delivery'); // Default for first load
-        const autoConfirm = document.getElementById('wizard-auto-confirm').checked;
-        updateAutoConfirm(autoConfirm);
-        document.getElementById('global-passcode').value = passcode;
-        
-        document.getElementById('wizard-overlay').classList.add('hide');
-        setTimeout(() => document.getElementById('wizard-overlay').style.display = 'none', 500);
-        fetchMetadata();
+    function enableCameraScanner() {
+        scannerReady = true;
+        document.querySelector('.app-container').inert = false;
         startScanner();
-        updateStockMode();
     }
 
-    function resetWizard() { localStorage.clear(); window.location.reload(); }
+    async function finishWizard() {
+        const passcode = (document.getElementById('wiz-passcode').value || '').trim();
+        if (!passcode) {
+            document.getElementById('wiz-passcode').focus();
+            return;
+        }
+        const query = new URLSearchParams({token: passcode});
+        const response = await scannerFetch(`/api/method/warehouse_manager.api.get_scanner_config?${query}`).catch(() => null);
+        if (!response?.ok) {
+            alert('Could not validate the attendance scanner passcode.');
+            return;
+        }
+        scannerStorage.setItem('scanner_passcode', passcode);
+        updateAutoConfirm(document.getElementById('wizard-auto-confirm').checked);
+        document.getElementById('global-passcode').value = passcode;
+        document.getElementById('wizard-overlay').style.display = 'none';
+        enableCameraScanner();
+    }
+
+    function resetWizard() {
+        scannerStorage.removeItem('scanner_passcode');
+        window.localStorage.removeItem('scanner_passcode');
+        window.location.reload();
+    }
 
     async function initializeScannerApp() {
-        hydrateSessionFromStorage();
-        renderRecentStrip();
-        if (!localStorage.getItem('scanner_setup_done')) {
-            document.getElementById('wizard-overlay').style.display = 'flex';
-            const passcodeInput = document.getElementById('wiz-passcode');
-            if (passcodeInput) passcodeInput.focus();
-        } else {
-            document.getElementById('wizard-overlay').style.display = 'none';
-            fetchMetadata();
-            
-            // SMART INITIALIZATION: Default to INBOUND if no DN is loaded
-            const savedDN = localStorage.getItem('scanner_active_dn');
-            if (savedDN && savedDN !== 'null' && savedDN !== 'undefined') {
-                activeDN = JSON.parse(savedDN);
-                stockMode = 'Delivery';
-                dnChecklist = JSON.parse(localStorage.getItem('scanner_dn_checklist') || '{}');
-                dnMatchCount = parseInt(localStorage.getItem('scanner_dn_match_count') || '0');
-                dnTotalCount = parseInt(localStorage.getItem('scanner_dn_total_count') || '0');
-                renderChecklist();
-                updateDNBadge();
-            } else {
-                stockMode = localStorage.getItem('scanner_mode') || 'In';
-                if (stockMode === 'Delivery') stockMode = 'In'; // Force reset if no DN
-            }
-            const scope = getSummaryScope(stockMode);
-            if (summaryScope !== scope) resetSummaryState();
-            summaryScope = scope;
-            localStorage.setItem('scanner_summary_scope', summaryScope);
-            
-            const modeEl = document.getElementById('stock-mode');
-            if (modeEl) modeEl.value = stockMode;
-            document.getElementById('global-passcode').value = localStorage.getItem('scanner_passcode') || '';
-            applyInboundSourceSelection(activeInboundSource);
-            updateAutoConfirm(autoConfirmEnabled);
-            updateStockMode();
-            await restoreServerSession();
-            if (activeDN) {
-                try {
-                    const data = await fetchDeliveryNote(activeDN.dn_id, true);
-                    activeDN = data;
-                    localStorage.setItem('scanner_active_dn', JSON.stringify(data));
-                    applyDeliveryProgress(data.items, true);
-                    checkDeliveryCompletion();
-                } catch (error) {
-                    showStatus('DELIVERY NOTE', error.message, 'warning');
-                }
-            }
-            startScanner();
-            renderSessionBadges();
+        try {
+            const response = await scannerFetch('/api/method/warehouse_manager.api.get_scanner_login');
+            if (!response.ok) throw new Error('Unable to check your ERPNext login. Reload to try again.');
+            scannerIdentity = (await response.json()).message;
+            if (!scannerIdentity) throw new Error('Unable to check your ERPNext login. Reload to try again.');
+        } catch (error) {
+            showScannerLogin(error.message);
+            return;
         }
+        if (!attendanceOnly && !scannerIdentity.warehouse_allowed) {
+            showScannerLogin(scannerIdentity.user
+                ? 'This ERPNext account does not have warehouse scanner access.'
+                : 'Sign in to ERPNext to receive or dispatch cartons.', !!scannerIdentity.user);
+            return;
+        }
+
+        document.body.dataset.scannerMode = attendanceOnly ? 'attendance' : 'warehouse';
+        scannerStorage = createScannerStorage(window.localStorage, scannerIdentity.user, attendanceOnly);
+        document.getElementById('scanner-login-overlay').hidden = true;
+        if (attendanceOnly) {
+            if (scannerQuery.has('token')) window.history.replaceState(null, '', '/stock-scanner?mode=attendance');
+            const passcode = scannerStorage.getItem('scanner_passcode') || window.localStorage.getItem('scanner_passcode');
+            if (passcode) scannerStorage.setItem('scanner_passcode', passcode);
+            hydrateSessionFromStorage();
+            stockMode = 'Attendance';
+            document.getElementById('mode-display').textContent = 'ATTENDANCE';
+            if (!passcode) {
+                document.getElementById('wizard-overlay').style.display = 'flex';
+                document.getElementById('wiz-passcode').focus();
+                return;
+            }
+            document.getElementById('global-passcode').value = passcode;
+            updateAutoConfirm(autoConfirmEnabled);
+            enableCameraScanner();
+            return;
+        }
+
+        hydrateSessionFromStorage();
+        document.getElementById('scanner-current-operator').textContent = `Signed in as ${scannerIdentity.name}`;
+        const savedDN = scannerStorage.getItem('scanner_active_dn');
+        activeDN = savedDN ? JSON.parse(savedDN) : null;
+        stockMode = activeDN ? 'Delivery' : (scannerStorage.getItem('scanner_mode') || 'In');
+        const scope = getSummaryScope(stockMode);
+        if (summaryScope !== scope) resetSummaryState();
+        summaryScope = scope;
+        scannerStorage.setItem('scanner_summary_scope', scope);
+        document.getElementById('stock-mode').value = stockMode;
+
+        applyInboundSourceSelection(activeInboundSource);
+        updateAutoConfirm(autoConfirmEnabled);
+        updateStockMode();
+        fetchMetadata();
+        await restoreServerSession();
+        if (activeDN) {
+            try {
+                const data = await fetchDeliveryNote(activeDN.dn_id, true);
+                activeDN = data;
+                scannerStorage.setItem('scanner_active_dn', JSON.stringify(data));
+                applyDeliveryProgress(data.items, true);
+                checkDeliveryCompletion();
+            } catch (error) {
+                showStatus('DELIVERY NOTE', error.message, 'warning');
+            }
+        }
+        if (scannerIdentity?.warehouse_allowed) enableCameraScanner();
     }
 
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
             stopScanner();
-        } else if (localStorage.getItem('scanner_setup_done')) {
+        } else if (scannerReady) {
             scheduleScannerRecovery('visibility', 350);
         }
     });
 
     window.addEventListener('focus', () => {
-        if (localStorage.getItem('scanner_setup_done') && scannerState !== 'running') {
+        if (scannerReady && scannerState !== 'running') {
             scheduleScannerRecovery('focus', 250);
         }
     });
 
     window.addEventListener('pageshow', () => {
-        if (localStorage.getItem('scanner_setup_done') && scannerState !== 'running') {
+        if (scannerReady && scannerState !== 'running') {
             scheduleScannerRecovery('pageshow', 250);
         }
     });
@@ -2851,18 +2967,18 @@
 
     // Intelligent Workflow Logic
     let currentWorkflowScan = null;
-    let selectedBranch = localStorage.getItem('last_inbound_source') || 'Production';
+    let selectedBranch = 'Production';
 
     function saveInboundSource(source) {
         activeInboundSource = source;
-        localStorage.setItem('active_inbound_source', JSON.stringify(source));
+        scannerStorage.setItem('active_inbound_source', JSON.stringify(source));
         renderSessionBadges();
         renderTruckSummary();
     }
 
     function clearInboundSource() {
         activeInboundSource = null;
-        localStorage.removeItem('active_inbound_source');
+        scannerStorage.removeItem('active_inbound_source');
         renderSessionBadges();
         renderTruckSummary();
     }
@@ -2920,18 +3036,18 @@
         history = [];
         outboundBlocked = [];
         outboundSessionCartons = [];
-        localStorage.removeItem('scanner_active_dn');
-        localStorage.removeItem('scanner_dn_checklist');
-        localStorage.removeItem('scanner_dn_match_count');
-        localStorage.removeItem('scanner_dn_total_count');
-        localStorage.removeItem('active_customer_id');
-        localStorage.removeItem('active_customer_name');
-        localStorage.removeItem('scanner_truck_total');
-        localStorage.removeItem('scanner_mapping_count');
-        localStorage.removeItem('scanner_session_items');
-        localStorage.removeItem('scanner_history');
-        localStorage.removeItem('scanner_blocked_history');
-        localStorage.removeItem('scanner_outbound_cartons');
+        scannerStorage.removeItem('scanner_active_dn');
+        scannerStorage.removeItem('scanner_dn_checklist');
+        scannerStorage.removeItem('scanner_dn_match_count');
+        scannerStorage.removeItem('scanner_dn_total_count');
+        scannerStorage.removeItem('active_customer_id');
+        scannerStorage.removeItem('active_customer_name');
+        scannerStorage.removeItem('scanner_truck_total');
+        scannerStorage.removeItem('scanner_mapping_count');
+        scannerStorage.removeItem('scanner_session_items');
+        scannerStorage.removeItem('scanner_history');
+        scannerStorage.removeItem('scanner_blocked_history');
+        scannerStorage.removeItem('scanner_outbound_cartons');
         renderChecklist();
         renderHistory();
         renderSessionBadges();
@@ -3010,10 +3126,10 @@
         sessionItems = {};
         history = [];
         clearInboundSource();
-        localStorage.removeItem('scanner_truck_total');
-        localStorage.removeItem('scanner_mapping_count');
-        localStorage.removeItem('scanner_session_items');
-        localStorage.removeItem('scanner_history');
+        scannerStorage.removeItem('scanner_truck_total');
+        scannerStorage.removeItem('scanner_mapping_count');
+        scannerStorage.removeItem('scanner_session_items');
+        scannerStorage.removeItem('scanner_history');
         renderHistory();
         renderSessionBadges();
         renderTruckSummary();
@@ -3176,7 +3292,7 @@
 
     function setBranch(branch, triggerProcess = true) {
         selectedBranch = branch;
-        localStorage.setItem('last_inbound_source', branch);
+        scannerStorage.setItem('last_inbound_source', branch);
         
         document.querySelectorAll('.branch-btn').forEach(b => b.classList.remove('active'));
         const btn = document.getElementById(`btn-${branch}`);
@@ -3222,7 +3338,6 @@
     function buildStockLogPayload(scanData, extraParams = {}) {
         const payload = {
             scan_data: scanData,
-            manager_token: localStorage.getItem('scanner_passcode'),
             log_type: extraParams.mode || stockMode,
             ...extraParams
         };
@@ -3235,7 +3350,7 @@
     async function handleStockLog(scanData, callback, extraParams = {}) {
         try {
             const payload = buildStockLogPayload(scanData, extraParams);
-            const response = await fetch('/api/method/warehouse_manager.api.handle_stock_log', {
+            const response = await fetchSession('/api/method/warehouse_manager.api.handle_stock_log', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -3309,7 +3424,7 @@
 
         // Strict DN Validation for manual selection
         if (stockMode === 'Delivery' && activeDN && itemCode) {
-            const dnItems = JSON.parse(localStorage.getItem('scanner_dn_checklist') || '{}');
+            const dnItems = JSON.parse(scannerStorage.getItem('scanner_dn_checklist') || '{}');
             const itCode = itemCode.trim().toUpperCase();
             if (!dnItems[itCode]) {
                 showStatus("WRONG PRODUCT", `Item ${itemCode} not matched with DN ${activeDN.dn_id}`, 'error');

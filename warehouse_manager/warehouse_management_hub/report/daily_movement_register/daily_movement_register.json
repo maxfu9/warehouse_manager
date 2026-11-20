@@ -23,6 +23,12 @@
    "options": "\nIn\nOut"
   },
   {
+   "fieldname": "recorded_by",
+   "fieldtype": "Link",
+   "label": "Recorded By",
+   "options": "User"
+  },
+  {
    "fieldname": "item",
    "fieldtype": "Link",
    "label": "Item",
@@ -65,7 +71,7 @@
   }
  ],
  "is_standard": "Yes",
- "modified": "2026-03-29 19:24:00",
+ "modified": "2026-11-20 17:00:00",
  "modified_by": "Administrator",
  "module": "Warehouse Management Hub",
  "name": "Daily Movement Register",

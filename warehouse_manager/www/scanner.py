@@ -3,6 +3,7 @@ import os
 
 
 def get_context(context):
+	context.no_cache = 1
 	app_path = frappe.get_app_path('warehouse_manager')
 	html_path = os.path.join(app_path, 'www', 'scanner.html')
 	if not os.path.exists(html_path):

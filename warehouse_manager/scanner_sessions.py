@@ -6,6 +6,8 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from warehouse_manager.scanner_access import require_warehouse_operator
+
 
 def validate_session_key(key):
 	try:
@@ -40,11 +42,9 @@ def lock_scan_session(key, mode, source_type=None, supplier=None, customer=None)
 	return key
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def get_scan_session(session_key, token=None):
-	from warehouse_manager.api import validate_token
-
-	validate_token(token)
+	require_warehouse_operator()
 	return get_scan_session_summary(validate_session_key(session_key))
 
 
@@ -82,11 +82,9 @@ def get_scan_session_summary(key, for_update=False):
 		"customer_cartons": customer_cartons}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(methods=["POST"])
 def close_scan_session(session_key, token=None):
-	from warehouse_manager.api import validate_token
-
-	validate_token(token)
+	require_warehouse_operator()
 	key = validate_session_key(session_key)
 	rows = frappe.db.sql("SELECT status FROM `tabWarehouse Scan Session` WHERE name = %s FOR UPDATE", (key,))
 	if rows and rows[0][0] == "Open":

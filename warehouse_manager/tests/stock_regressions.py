@@ -19,7 +19,7 @@ def run():
 	tables = []
 	try:
 		for name, fields in (
-			("Stock Log", "name varchar(140), carton_no varchar(140), item varchar(140), batch varchar(140), uom varchar(140), qty decimal(18,6), type varchar(10), scan_time datetime(6), creation datetime(6), movement_status varchar(30), customer varchar(140), supplier varchar(140), source_type varchar(30), delivery_note varchar(140), scan_session varchar(140)"),
+			("Stock Log", "name varchar(140), carton_no varchar(140), item varchar(140), batch varchar(140), uom varchar(140), qty decimal(18,6), type varchar(10), scan_time datetime(6), creation datetime(6), movement_status varchar(30), customer varchar(140), supplier varchar(140), source_type varchar(30), delivery_note varchar(140), scan_session varchar(140), recorded_by varchar(140)"),
 			("Item", "name varchar(140), item_name varchar(140)"),
 			("Carton QR", "name varchar(140), status varchar(30), item varchar(140), batch varchar(140), qty decimal(18,6), uom varchar(140), creation datetime(6)"),
 			("Batch QR Maker", "name varchar(140), item varchar(140), creation datetime(6)"),
@@ -60,6 +60,9 @@ def run():
 		frappe.db.sql("UPDATE `tabCarton QR` SET status = 'In Stock'")
 		check(1)
 		assert len(movements({})) == 1, "Cancelled scans still affect movement totals"
+		assert movements({})[0].recorded_by is None, "Legacy scans must remain unattributed"
+		frappe.db.sql("UPDATE `tabStock Log` SET recorded_by = 'test-operator' WHERE name = 'in'")
+		assert len(movements({"recorded_by": "test-operator"})) == 1
 		assert customers({}) == [], "Cancelled dispatch still affects customer totals"
 		frappe.db.sql("UPDATE `tabCarton QR` SET status = 'Draft'")
 		assert any(row.issue == 'Carton Status Mismatch' for row in exceptions({})[1])

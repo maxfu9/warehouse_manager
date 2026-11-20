@@ -9,6 +9,7 @@ from frappe.utils import now_datetime
 
 from warehouse_manager import api
 from warehouse_manager.dispatch import CARTON_UOMS
+from warehouse_manager.scanner_access import require_warehouse_operator
 from warehouse_manager.scanner_sessions import close_scan_session, get_scan_session
 
 
@@ -25,8 +26,8 @@ def run():
 	workspace = frappe.get_doc(frappe.parse_json(shortcut_file.read_text(encoding="utf-8")))
 	assert workspace.shortcuts[0].url == "/stock-scanner"
 	assert frappe.get_meta("Workspace Shortcut").has_field("url")
-	token = api.get_warehouse_manager_settings().get_password("passcode", raise_exception=False)
-	assert token, "Set a scanner passcode on the test site."
+	operator = require_warehouse_operator()
+	check_guest_cannot_post_stock()
 
 	tables = []
 	try:
@@ -39,19 +40,32 @@ def run():
 			tables.append(name)
 		with patch.object(frappe, "publish_realtime"), patch.object(frappe, "log_error") as errors:
 			try:
-				check_picking_and_undo(item, customer, token)
+				check_picking_and_undo(item, customer, operator)
 			except Exception as error:
 				if errors.call_args:
 					error.add_note(str(errors.call_args.args[0]))
 				raise
-		return {"status": "passed", "checks": "Shortcut, receipt, UOM targets, over-pick, restore, exact undo, retry, close"}
+		return {"status": "passed", "checks": "Authenticated attribution, guest denial, receipt, dispatch, session restore, exact undo"}
 	finally:
 		frappe.db.rollback()
 		for name in reversed(tables):
 			frappe.db.sql(f"DROP TEMPORARY TABLE `tab{name}`")
 
 
-def check_picking_and_undo(item, customer, token):
+def check_guest_cannot_post_stock():
+	operator = frappe.session.user
+	frappe.session.user = "Guest"
+	try:
+		api.handle_stock_log(manager_token="legacy-token", scan_data="WM-GUEST-TEST", log_type="In")
+	except frappe.PermissionError:
+		pass
+	else:
+		raise AssertionError("Guest warehouse write was accepted")
+	finally:
+		frappe.session.user = operator
+
+
+def check_picking_and_undo(item, customer, operator):
 	stamp = now_datetime()
 	prefix = f"WM-TEST-{uuid4().hex[:8]}"
 	notes = [f"{prefix}-sets", f"{prefix}-cartons"]
@@ -70,22 +84,23 @@ def check_picking_and_undo(item, customer, token):
 	cartons = [f"{prefix}-{index}" for index in range(1, 5)]
 	for carton in cartons:
 		result = api.handle_stock_log(
-			manager_token=token, scan_data=f"{item.name}|{carton}|48", log_type="In",
-			source_type="Production", session_key=inbound,
+			scan_data=f"{item.name}|{carton}|48", log_type="In",
+			source_type="Production", session_key=inbound, recorded_by="Guest",
 		)
 		assert result["status"] == "success", result
 		assert frappe.db.get_value("Carton QR", carton, "status") == "In Stock"
-	assert get_scan_session(inbound, token)["cartons"] == 4
-	assert api.get_delivery_note_details(token, notes[0])["items"][item.name]["qty"] == 96
+		assert frappe.db.get_value("Stock Log", result["stock_log"], "recorded_by") == operator
+	assert get_scan_session(inbound)["cartons"] == 4
+	assert api.get_delivery_note_details(dn_id=notes[0])["items"][item.name]["qty"] == 96
 
 	def pick(carton, note=None):
 		return api.handle_stock_log(
-			manager_token=token, scan_data=carton, log_type="Out", customer=customer,
+			scan_data=carton, log_type="Out", customer=customer,
 			delivery_note=note, session_key=outbound,
 		)
 
 	def undo(result):
-		return api.revert_stock_log(token, stock_log=result["stock_log"], session_key=outbound)
+		return api.revert_stock_log(stock_log=result["stock_log"], session_key=outbound)
 
 	first = pick(cartons[0], notes[0])
 	assert first["status"] == "success", first
@@ -94,8 +109,9 @@ def check_picking_and_undo(item, customer, token):
 	assert first["delivery_progress"]["scanned_qty"] == 48
 	assert second["delivery_progress"]["scanned_qty"] == 96
 	assert second["delivery_progress"]["scanned_cartons"] == 2
-	assert api.get_delivery_note_details(token, notes[0], include_completed=1)["complete"]
-	assert get_scan_session(outbound, token)["outbound_cartons"] == cartons[:2]
+	assert frappe.db.get_value("Stock Log", second["stock_log"], "recorded_by") == operator
+	assert api.get_delivery_note_details(dn_id=notes[0], include_completed=1)["complete"]
+	assert get_scan_session(outbound)["outbound_cartons"] == cartons[:2]
 	frappe.db.commit()  # All modified documents are in temporary tables.
 	over_pick = pick(cartons[3], notes[0])
 	assert over_pick["status"] == "error" and "remain" in over_pick["message"], over_pick
@@ -106,8 +122,11 @@ def check_picking_and_undo(item, customer, token):
 	assert reversal["session"]["outbound_cartons"] == cartons[:1]
 	assert reversal["session"]["customer_cartons"] == {customer: 1}
 	assert undo(second)["session"]["cartons"] == 1
-	assert frappe.db.get_value("Stock Log", second["stock_log"], "movement_status") == "Cancelled"
-	assert not api.get_delivery_note_details(token, notes[0])["complete"]
+	audit = frappe.db.get_value("Stock Log", second["stock_log"],
+		["movement_status", "recorded_by", "reversed_by", "reversed_at"], as_dict=True)
+	assert audit.movement_status == "Cancelled"
+	assert audit.recorded_by == operator and audit.reversed_by == operator and audit.reversed_at
+	assert not api.get_delivery_note_details(dn_id=notes[0])["complete"]
 	retry_pick = pick(cartons[1], notes[0])
 	assert retry_pick["status"] == "success", retry_pick
 	assert retry_pick["stock_log"] != second["stock_log"]
@@ -121,5 +140,5 @@ def check_picking_and_undo(item, customer, token):
 	manual = pick(cartons[3])
 	assert manual["status"] == "success", manual
 	assert undo(manual)["session"]["cartons"] == 2
-	assert close_scan_session(outbound, token)["status"] == "success"
-	assert get_scan_session(outbound, token)["status"] == "Closed"
+	assert close_scan_session(outbound)["status"] == "success"
+	assert get_scan_session(outbound)["status"] == "Closed"

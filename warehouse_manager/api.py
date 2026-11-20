@@ -10,10 +10,11 @@ import pyqrcode
 from frappe import _
 from frappe.utils import cint, flt, now_datetime, time_diff_in_seconds
 from hrms.hr.doctype.employee_checkin.employee_checkin import validate_active_employee
-from urllib.parse import unquote
+from urllib.parse import unquote, urlencode
 import re
 
 from warehouse_manager.dispatch import get_delivery_note_progress, scanner_progress
+from warehouse_manager.scanner_access import can_use_warehouse_scanner, require_warehouse_operator
 
 DEFAULT_SCAN_COOLDOWN_SECONDS = 60
 DEFAULT_ALLOWED_RADIUS_METERS = 100
@@ -235,7 +236,10 @@ def get_employee_image_url(image_path, token):
 	if image_path.startswith("/files/") or image_path.startswith("http://") or image_path.startswith("https://"):
 		return image_path
 	if image_path.startswith("/private/files/"):
-		return f"/api/method/warehouse_manager.api.get_employee_image?token={token}&file_path={image_path}"
+		query = {"file_path": image_path}
+		if token:
+			query["token"] = token
+		return f"/api/method/warehouse_manager.api.get_employee_image?{urlencode(query)}"
 	return image_path
 
 
@@ -351,33 +355,50 @@ def get_scanner_page(token=None):
 	if not os.path.exists(html_path):
 		return f"<h1>Error: scanner.html not found</h1>"
 		
-	html = frappe.read_file(html_path)
-	html = html.replace('{{ csrf_token }}', frappe.session.csrf_token or '')
 	from werkzeug.wrappers import Response
-	return Response(html, mimetype='text/html')
+	return Response(frappe.read_file(html_path), mimetype="text/html", headers={"Cache-Control": "no-store"})
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_scanner_login():
+	"""Tell the scanner which existing ERPNext session it is operating under."""
+	from frappe.sessions import get_csrf_token
+	from werkzeug.wrappers import Response
+
+	user = frappe.session.user
+	signed_in = user != "Guest"
+	return Response(
+		json.dumps({"message": {
+			"user": user if signed_in else None,
+			"name": (frappe.get_cached_value("User", user, "full_name") or user) if signed_in else None,
+			"warehouse_allowed": can_use_warehouse_scanner(user),
+			"csrf_token": get_csrf_token() if signed_in else frappe.session.data.get("csrf_token"),
+		}}),
+		mimetype="application/json",
+		headers={"Cache-Control": "private, no-store", "Vary": "Cookie"},
+	)
+
+
+@frappe.whitelist()
 def get_meta_lists(token=None):
-	validate_token(token)
+	require_warehouse_operator()
 	return {
-		"customers": frappe.get_all("Customer", pluck="name", order_by="name asc", limit=500),
-		"suppliers": frappe.get_all("Supplier", pluck="name", order_by="name asc", limit=500),
-		"items": frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["name", "item_name"], order_by="name asc", limit=1000)
+		"customers": frappe.get_list("Customer", pluck="name", order_by="name asc", limit=500),
+		"suppliers": frappe.get_list("Supplier", pluck="name", order_by="name asc", limit=500),
+		"items": frappe.get_list("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["name", "item_name"], order_by="name asc", limit=1000)
 	}
 
 
-@frappe.whitelist(allow_guest=True)
-def get_delivery_note_details(token, dn_id, include_completed=0):
+@frappe.whitelist()
+def get_delivery_note_details(token=None, dn_id=None, include_completed=0):
+	require_warehouse_operator()
 	try:
-		if not token or token in ("null", "undefined"):
-			frappe.throw(_("Scanner passcode is required. Please log in again."), frappe.PermissionError)
-		validate_token(token)
 		dn_id = normalize_delivery_note_id(dn_id)
 		if not frappe.db.exists("Delivery Note", dn_id):
 			frappe.throw(_("Delivery Note {0} not found in database").format(dn_id))
 
 		dn = frappe.get_doc("Delivery Note", dn_id)
+		dn.check_permission("read")
 		if dn.docstatus == 2:
 			frappe.throw(_("Delivery Note {0} is cancelled").format(dn_id))
 		if dn.is_return:
@@ -562,15 +583,15 @@ def reopen_stock_log(stock_log):
 	return update_stock_log_movement_status(stock_log, "Logged")
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(methods=["POST"])
 def handle_stock_log(**kwargs):
 	"""Create a Stock Log from scanner input with DN, carton, and duplicate safeguards."""
+	require_warehouse_operator()
 	try:
 		params = frappe._dict(kwargs)
 		if not params:
 			params = frappe.form_dict
 
-		manager_token = params.get("manager_token")
 		scan_data = params.get("scan_data")
 		log_type = params.get("log_type")
 		delivery_note = params.get("delivery_note")
@@ -581,7 +602,6 @@ def handle_stock_log(**kwargs):
 		clean_dn = None
 		qty_from_scan = None
 
-		validate_token(manager_token)
 		if log_type not in ("In", "Out"):
 			frappe.throw(_("Select Inbound or Outbound before scanning"))
 		if log_type == "In" and delivery_note:
@@ -595,6 +615,7 @@ def handle_stock_log(**kwargs):
 
 			delivery_note = normalize_delivery_note_id(delivery_note)
 			lock_delivery_note(delivery_note)
+			frappe.get_doc("Delivery Note", delivery_note).check_permission("read")
 
 		if not scan_data:
 			frappe.throw(_("Scan data missing"))
@@ -675,8 +696,7 @@ def handle_stock_log(**kwargs):
 			"scan_session": scan_session,
 			"scan_time": now_datetime(),
 		})
-		# Scanner token validation is the trust boundary for guest stock scans;
-		# stock operators do not need Desk create permission for each scan row.
+		# The signed-in operator can post scanner movements without Desk create permission.
 		doc.insert(ignore_permissions=True)
 
 		new_status = get_stock_status_for_log_type(final_type)
@@ -692,7 +712,7 @@ def handle_stock_log(**kwargs):
 				"uom": uom,
 				"creation_type": "Scanner",
 			})
-			# New inbound cartons are created by a validated scanner session.
+			# New inbound cartons inherit the authenticated scanner operation.
 			new_c.insert(ignore_permissions=True, set_name=carton_no)
 
 		new_status = sync_carton_status_from_latest_log(carton_no) or new_status
@@ -719,13 +739,13 @@ def handle_stock_log(**kwargs):
 		}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(methods=["POST"])
 def log_batch():
+	require_warehouse_operator()
 	params = frappe.form_dict
 	cartons = params.get("cartons")
 	if isinstance(cartons, str): cartons = json.loads(cartons)
 	
-	passcode = params.get("passcode")
 	mode = params.get("mode")
 	customer = params.get("customer")
 	delivery_note = params.get("delivery_note")
@@ -742,7 +762,6 @@ def log_batch():
 			last_res = handle_stock_log(
 				scan_data=scan.get('scan_data') if isinstance(scan, dict) else scan,
 				log_type=mode,
-				manager_token=passcode,
 				customer=customer,
 				delivery_note=delivery_note
 			)
@@ -767,13 +786,13 @@ def log_batch():
 		return {"status": "error", "message": get_public_error_message(e)}
 
 
-@frappe.whitelist(allow_guest=True)
-def revert_stock_log(token, carton_no=None, delivery_note=None, stock_log=None, session_key=None):
+@frappe.whitelist(methods=["POST"])
+def revert_stock_log(token=None, carton_no=None, delivery_note=None, stock_log=None, session_key=None):
 	"""Reverse a specific scanner dispatch while preserving audit history."""
 	from warehouse_manager.scanner_sessions import get_scan_session_summary, lock_scan_session, validate_session_key
 	from warehouse_manager.stock_queries import active_log, latest_active_log, lock_delivery_note
 
-	validate_token(token)
+	require_warehouse_operator()
 	if stock_log:
 		candidate = frappe.db.get_value("Stock Log", {"name": stock_log, "type": "Out"},
 			["name", "carton_no", "delivery_note", "scan_session"], as_dict=True)
@@ -795,6 +814,7 @@ def revert_stock_log(token, carton_no=None, delivery_note=None, stock_log=None, 
 	lock_scan_session(candidate.scan_session, "Out")
 	if candidate.delivery_note:
 		lock_delivery_note(candidate.delivery_note)
+		frappe.get_doc("Delivery Note", candidate.delivery_note).check_permission("read")
 	carton = get_locked_carton(candidate.carton_no)
 	doc = frappe.get_doc("Stock Log", candidate.name, for_update=True)
 	if doc.type != "Out" or any(doc.get(field) != candidate.get(field) for field in
@@ -819,9 +839,6 @@ def revert_stock_log(token, carton_no=None, delivery_note=None, stock_log=None, 
 		progress = get_delivery_note_progress(doc.delivery_note, doc.item, for_update=True)
 		if progress:
 			delivery_progress = scanner_progress(next(iter(progress.values())))
-	if not stock_log:
-		# The legacy client sends a GET, which Frappe does not auto-commit.
-		frappe.db.commit()
 	return {
 		"status": "success",
 		"message": _("Scan undone successfully."),
@@ -832,9 +849,9 @@ def revert_stock_log(token, carton_no=None, delivery_note=None, stock_log=None, 
 	}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def check_carton_statuses(cartons, token=None):
-	validate_token(token)
+	require_warehouse_operator()
 	if isinstance(cartons, str): cartons = json.loads(cartons)
 	statuses = []
 	for c in (cartons or []):
@@ -900,16 +917,16 @@ def check_carton_statuses(cartons, token=None):
 	return statuses
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def get_customers(token=None):
-	validate_token(token)
-	return frappe.get_all("Customer", fields=["name"], order_by="name asc", limit=500)
+	require_warehouse_operator()
+	return frappe.get_list("Customer", fields=["name"], order_by="name asc", limit=500)
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def get_suppliers(token=None):
-	validate_token(token)
-	return frappe.get_all("Supplier", fields=["name"], order_by="name asc", limit=500)
+	require_warehouse_operator()
+	return frappe.get_list("Supplier", fields=["name"], order_by="name asc", limit=500)
 
 
 def update_carton_status_from_log(carton_no, log_type):

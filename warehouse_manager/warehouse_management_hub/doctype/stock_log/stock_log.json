@@ -95,6 +95,15 @@
    "read_only": 1
   },
   {
+   "fieldname": "recorded_by",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Recorded By",
+   "options": "User",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
    "fieldname": "workflow_section",
    "fieldtype": "Section Break",
    "label": "Workflow"
@@ -120,11 +129,24 @@
    "fieldtype": "Small Text",
    "label": "Validation Message",
    "read_only": 1
+  },
+  {
+   "fieldname": "reversed_by",
+   "fieldtype": "Link",
+   "label": "Reversed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reversed_at",
+   "fieldtype": "Datetime",
+   "label": "Reversed At",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-04-01 17:35:00",
+ "modified": "2026-11-20 17:00:00",
  "modified_by": "Administrator",
  "module": "Warehouse Management Hub",
  "name": "Stock Log",

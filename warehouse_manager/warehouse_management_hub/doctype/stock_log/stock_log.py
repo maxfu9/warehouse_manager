@@ -10,6 +10,17 @@ CANCELLED_STATUS = "Cancelled"
 
 
 class StockLog(Document):
+	def before_validate(self):
+		previous = self.get_doc_before_save()
+		operator = frappe.session.user if frappe.session.user != "Guest" else None
+
+		self.recorded_by = previous.recorded_by if previous else operator
+		self.reversed_by = previous.reversed_by if previous else None
+		self.reversed_at = previous.reversed_at if previous else None
+		if self.movement_status == CANCELLED_STATUS and (not previous or previous.movement_status != CANCELLED_STATUS):
+			self.reversed_by = operator
+			self.reversed_at = now_datetime()
+
 	def validate(self):
 		self.normalize_values()
 		if self.type == "In" and self.delivery_note:

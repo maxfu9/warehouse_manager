@@ -14,6 +14,7 @@ def get_columns():
 		{"label": _("Date"), "fieldname": "date", "fieldtype": "Date", "width": 110},
 		{"label": _("Time"), "fieldname": "time", "fieldtype": "Time", "width": 90},
 		{"label": _("Movement"), "fieldname": "type", "fieldtype": "Data", "width": 100},
+		{"label": _("Recorded By"), "fieldname": "recorded_by", "fieldtype": "Link", "options": "User", "width": 160},
 		{"label": _("Carton No"), "fieldname": "carton_no", "fieldtype": "Data", "width": 140},
 		{"label": _("Batch"), "fieldname": "batch", "fieldtype": "Link", "options": "Batch QR Maker", "width": 140},
 		{"label": _("Item"), "fieldname": "item", "fieldtype": "Link", "options": "Item", "width": 150},
@@ -38,6 +39,9 @@ def get_data(filters):
 	if filters.get("type"):
 		conditions.append("type = %(type)s")
 		params["type"] = filters.get("type")
+	if filters.get("recorded_by"):
+		conditions.append("recorded_by = %(recorded_by)s")
+		params["recorded_by"] = filters["recorded_by"]
 	if filters.get("item"):
 		conditions.append("item = %(item)s")
 		params["item"] = filters.get("item")
@@ -68,6 +72,7 @@ def get_data(filters):
 			DATE(scan_time) as date,
 			TIME(scan_time) as time,
 			type,
+			recorded_by,
 			carton_no,
 			batch,
 			item,

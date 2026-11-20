@@ -14,7 +14,7 @@ const makeNode = () => ({children: [], style: {}, append(...children) { this.chi
     replaceChildren() { this.children = []; }, addEventListener(event, action) { this[event] = action; }});
 const context = vm.createContext({
     stockMode: 'In', activeDN: {dn_id: 'DN-OLD'},
-    localStorage: {getItem: () => 'test-token'}, getServerSessionKey: mode => `session-${mode}`,
+    getServerSessionKey: mode => `session-${mode}`,
     suppliersData: ["Ahmed's Trading", '<Example & Co>'], customersData: ["Customer's Name"],
     document: {getElementById(id) { if (!nodes.has(id)) nodes.set(id, makeNode()); return nodes.get(id); }, createElement: makeNode},
     processWorkflowLog: (...args) => calls.push(args)
@@ -25,6 +25,7 @@ context.stockMode = 'Out';
 assert.equal(vm.runInContext("buildStockLogPayload('CRT', {mode: 'Out'}).delivery_note", context), null);
 context.stockMode = 'Delivery';
 assert.equal(vm.runInContext("buildStockLogPayload('CRT', {mode: 'Out'}).delivery_note", context), 'DN-OLD');
+assert.equal(vm.runInContext("'manager_token' in buildStockLogPayload('CRT', {mode: 'Out'})", context), false);
 vm.runInContext(extract('function renderMetadataList(', 'function buildStockLogPayload('), context);
 vm.runInContext("renderMetadataList('Supplier')", context);
 const row = nodes.get('metadata-results').children[0];
@@ -35,20 +36,21 @@ console.log('Scanner syntax, mode isolation, apostrophes, and literal party name
 
 async function testDispatchRecovery() {
     const sessionKey = 'example-session';
-    const storage = new Map([['scanner_server_session_Out', sessionKey], ['scanner_passcode', 'test-token']]);
+    const storage = new Map([['scanner_server_session_Out', sessionKey]]);
     const session = {
         mode: 'Out', status: 'Open', cartons: 2, outbound_cartons: ['CTN-1', 'CTN-2'],
         items: [{item: 'ITEM', scans: 2, qty: 96}], customer_cartons: {Customer: 2}
     };
     let sentUndo;
     const dispatch = vm.createContext({
-        localStorage: {
+        scannerStorage: {
             getItem: key => storage.get(key),
             setItem: (key, value) => storage.set(key, String(value)),
             removeItem: key => storage.delete(key)
         },
         document: {getElementById: () => ({style: {}, classList: {remove() {}}})},
         URLSearchParams,
+        scannerIdentity: {warehouse_allowed: true},
         stockMode: 'Delivery', activeDN: {dn_id: 'MAT-DN-2027-0001'},
         dnChecklist: {}, dnMatchCount: 0, dnTotalCount: 0,
         activeCustomer: 'Customer', mappingCount: 0,
@@ -79,7 +81,7 @@ async function testDispatchRecovery() {
     assert.equal(dispatch.mappingCount, 2);
     assert.deepEqual(dispatch.outboundSessionCartons, ['CTN-1', 'CTN-2']);
     await vm.runInContext('undoLastScan()', dispatch);
-    assert.deepEqual(sentUndo, {token: 'test-token', stock_log: 'LOG-2', session_key: sessionKey});
+    assert.deepEqual(sentUndo, {stock_log: 'LOG-2', session_key: sessionKey});
     assert.equal(dispatch.truckTotal, 1);
     assert.equal(dispatch.mappingCount, 1);
     assert.deepEqual(dispatch.outboundSessionCartons, ['CTN-1']);
@@ -89,7 +91,46 @@ async function testDispatchRecovery() {
     console.log('Delivery Note IDs, dispatch restore, and exact scan reversal passed.');
 }
 
-testDispatchRecovery().catch(error => {
+async function testLoginAndHandoff() {
+    const stored = new Map();
+    const storage = {
+        getItem: key => stored.get(key),
+        setItem: (key, value) => stored.set(key, value),
+        removeItem: key => stored.delete(key),
+    };
+    let request;
+    let authError;
+    const login = vm.createContext({
+        Headers, storage, deviceSessionKeys: new Set(['scanner_server_session_Out']),
+        scannerIdentity: {user: 'noted@example.test', csrf_token: 'csrf-test'},
+        fetch: async (url, options) => {
+            request = {url, options};
+            return {ok: false, status: 403};
+        },
+        showScannerLogin: message => { authError = message; },
+        stopScanner() {},
+    });
+    vm.runInContext(extract('function createScannerStorage(', 'function showScannerLogin('), login);
+    vm.runInContext(extract('async function scannerFetch(', 'async function switchScannerOperator('), login);
+    vm.runInContext(`
+        const first = createScannerStorage(storage, 'first', false);
+        const second = createScannerStorage(storage, 'second', false);
+        const attendance = createScannerStorage(storage, null, true);
+        first.setItem('scanner_server_session_Out', 'handoff-session');
+        first.setItem('scanner_active_dn', 'first-user-note');
+    `, login);
+    assert.equal(vm.runInContext("second.getItem('scanner_server_session_Out')", login), 'handoff-session');
+    assert.equal(vm.runInContext("second.getItem('scanner_active_dn')", login), undefined);
+    assert.equal(vm.runInContext("attendance.getItem('scanner_server_session_Out')", login), undefined);
+    await vm.runInContext("scannerFetch('/api/method/warehouse_manager.api.handle_stock_log', {method: 'POST'}, true)", login);
+    assert.equal(request.options.headers.get('X-Frappe-CSRF-Token'), 'csrf-test');
+    assert.equal(request.options.headers.get('X-Warehouse-Operator'), 'noted%40example.test');
+    assert.equal(login.scannerIdentity, null);
+    assert.match(authError, /Sign in again/);
+    console.log('ERPNext session headers, stale login, and shared-device handoff passed.');
+}
+
+Promise.all([testDispatchRecovery(), testLoginAndHandoff()]).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

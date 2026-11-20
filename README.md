@@ -17,7 +17,7 @@ A unified, production-grade logistics and workforce management PWA for Frappe & 
 - **GPS Geo-fencing**: Enforces location validation (Haversine distance) for workforce scans.
 - **Scan Cooldown**: Protects against duplicate/accidental double-scans.
 - **Visual & Audio Feedback**: Real-time employee info cards and distinct success/error tones.
-- **Zero Login for Managers**: Guest-accessible via secure, token-based URL parameters.
+- **Attendance kiosk**: Staff can run the separate attendance scanner with its configured passcode.
 
 ## 🚀 Installation
 
@@ -125,19 +125,20 @@ bench --site <test-site> execute warehouse_manager.tests.dispatch_regressions.ru
 The database regression uses connection-local temporary tables and leaves
 production warehouse records untouched.
 
-1. **Setup Token**: Go to **Manager Scanner Settings** and set a `Manager Token` (e.g., `company123`).
-2. **Access URL**: The system will automatically generate a friendly URL for your device.
-3. **Inventory Settings**: Configure your Item Codes and cartons in the **Warehouse Management Hub** module.
-
 ## 📱 Usage
 
-Managers can access the unified hub at:
-`https://your-site.com/stock-scanner?token=YOUR_TOKEN`
-
-The scanner will automatically:
-1. Load the **Unified Scanner Interface**.
-2. Allow switching between **Workforce** and **Inventory** tabs.
-3. Show real-time session statistics (Total scanned items vs Target).
+- **Warehouse** users open `/stock-scanner` and sign in with their ERPNext account.
+  The scanner accepts Stock User, Stock Manager, or System Manager. On a shared
+  device, use **Scanner Control > Switch Operator** at handover.
+- The Stock Log and Daily Movement Register show **Recorded By** for new
+  receipts and dispatches. The Stock Log also shows **Reversed By** and
+  **Reversed At** after a cancellation. Older records keep their existing
+  attribution data. A saved lot or dispatch can continue on the same device
+  with another signed-in operator.
+- **Attendance kiosks** open `/stock-scanner?mode=attendance` and use the
+  attendance passcode from Stock Log Settings.
+- Run the normal site migration when deploying this version to create the
+  Stock Log audit fields and update the Daily Movement Register filter.
 
 ## 🛠️ Technical Details
 
