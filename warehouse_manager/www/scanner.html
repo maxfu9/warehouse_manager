@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Warehouse Management Hub</title>
     <link rel="manifest" id="pwa-manifest">
     <meta name="theme-color" content="#0d1117">
@@ -571,25 +571,17 @@
         .picking-qty { font-weight: 800; font-size: 1rem; color: var(--primary); white-space: nowrap; }
         .picking-row.completed .picking-qty { color: var(--success); }
 
-        /* Floating Scan Feedback Card */
         #scan-feedback-card {
-            position: fixed;
-            top: 20px; left: 16px; right: 16px;
-            transform: translateY(-150%);
-            background: rgba(23, 23, 23, 0.9);
-            backdrop-filter: blur(25px);
-            color: white;
-            padding: 24px;
-            border-radius: 24px;
-            z-index: 9999;
-            box-shadow: 0 30px 60px rgba(0,0,0,0.6);
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-            transition: transform 0.5s cubic-bezier(0.18, 0.89, 0.32, 1.28);
-            border: 1px solid rgba(255,255,255,0.1);
+            display: none;
+            padding: 16px;
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 16px;
+            background: #151c25;
         }
-        #scan-feedback-card.show { transform: translateY(0); }
+        #scan-feedback-card.show { display: block; }
+        #scan-feedback-card[data-tone="warning"] .feedback-status { color: #fbbf24; }
+        #scan-feedback-card[data-tone="error"] .feedback-status { color: #fca5a5; }
+        #scan-feedback-card[data-tone="info"] .feedback-status { color: var(--text); }
         .feedback-header { display: flex; justify-content: space-between; align-items: center; }
         .feedback-status { color: var(--success); font-weight: 800; font-size: 1.1rem; letter-spacing: 0.5px; }
         .feedback-item { font-size: 1rem; font-weight: 500; opacity: 0.95; line-height: 1.4; margin: 4px 0; }
@@ -979,23 +971,71 @@
         .hist-out { background: rgba(59, 130, 246, 0.2); color: #3b82f6; border: 1px solid rgba(59, 130, 246, 0.3); }
         .hist-fail { background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3); }
         .hist-reason { font-size: 0.75rem; color: #94a3b8; margin-top: 4px; display: block; font-style: italic; }
+
+        .employee-button[hidden], #settings-restart[hidden], #scanner-align-pill[hidden] { display: none; }
+        #fb-undo { margin-top: 8px; }
+        .employee-shell { width: min(100%, 42rem); margin: 0 auto; padding: 14px 16px; }
+        .employee-shell h1 { font-size: 1.65rem; margin: 0 0 14px; }
+        .employee-shell p { color: #cbd5e1; margin: 8px 0; }
+        .employee-actions { display: grid; gap: 10px; }
+        .employee-button {
+            min-height: 48px; padding: 10px 14px; border-radius: 12px;
+            background: #172235; color: #f8fafc; border: 1px solid #3c4d63;
+            font: inherit; font-weight: 650; cursor: pointer;
+        }
+        .employee-button:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 2px; }
+        .employee-primary { background: #0e5275; border-color: #38bdf8; }
+        .employee-task { padding: 18px; text-align: left; font-size: 1.15rem; }
+        .employee-nav, .employee-operator {
+            display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+        }
+        .employee-operator { justify-content: space-between; margin-bottom: 10px; }
+        .employee-nav { margin-bottom: 8px; }
+        .employee-nav #employee-count { margin-left: auto; font-weight: 650; }
+        #employee-setup .setting-box { margin-bottom: 12px; }
+        #employee-setup label { display: block; margin-bottom: 6px; }
+        #employee-setup-error, #employee-workflow-error { color: #fca5a5; }
+        body[data-scanner-mode="warehouse"] .app-container {
+            height: 100dvh; overflow-y: auto; overflow-x: hidden;
+        }
+        body[data-scanner-mode="warehouse"] #scanner-container {
+            position: relative; order: 0; z-index: auto; flex-shrink: 0;
+            height: clamp(210px, 33dvh, 340px); min-height: 0;
+            width: min(100%, 42rem); margin: 0 auto;
+        }
+        body[data-scanner-mode="warehouse"] #history-panel {
+            flex: none; overflow: visible; width: min(100%, 42rem); margin: 0 auto;
+        }
+        body[data-scanner-mode="warehouse"] #history-panel .summary-shell { padding-bottom: 10px; }
+        body[data-scanner-mode="warehouse"] :is(#session-summary-card, #recent-card) {
+            display: none !important;
+        }
+        body[data-scanner-mode="warehouse"]:not([data-employee-view="scan"])
+            :is(#employee-scan, #scanner-container, #history-panel, #employee-scan-actions),
+        body[data-scanner-mode="warehouse"]:not([data-employee-view="choose"]) #employee-chooser,
+        body[data-scanner-mode="warehouse"]:not([data-employee-view="setup"]) #employee-setup {
+            display: none;
+        }
     </style>
 </head>
 <body>
 
 <div id="delivery-completion-overlay">
     <div class="completion-icon">✅</div>
-    <div class="wizard-title" style="color: white; font-size: 2.2rem; margin-bottom: 10px;">DELIVERY VERIFIED</div>
+    <div class="wizard-title" style="color: white; font-size: 2.2rem; margin-bottom: 10px;">Delivery Note Complete</div>
     <div class="wizard-desc" id="completion-summary" style="color: rgba(255,255,255,0.9); margin-bottom: 20px;">All items matched successfully!</div>
     
     <!-- Item Summary List -->
     <div id="completion-items-list" style="width: 80%; max-height: 250px; overflow-y: auto; background: rgba(0,0,0,0.1); border-radius: 12px; padding: 15px; margin-bottom: 20px;"></div>
 
-    <button class="wizard-btn" style="background: white; color: var(--success); width: 250px; margin-top: 20px;" onclick="resetDeliveryScanner()">
-        SCAN NEXT DN
+    <button class="wizard-btn" type="button" style="background: white; color: #0b5738; width: 250px; margin-top: 20px;" onclick="finishEmployeeTask()">
+        Finish Dispatch
+    </button>
+    <button class="wizard-btn" type="button" style="width: 250px; margin-top: 10px;" onclick="resetDeliveryScanner()">
+        Scan Next Delivery Note
     </button>
     <button class="wizard-btn" id="completion-undo" type="button" style="width: 250px; margin-top: 10px;" onclick="undoLastScan()">
-        UNDO LAST SCAN
+        Undo last dispatch
     </button>
 </div>
 
@@ -1006,7 +1046,7 @@
     <div id="lot-close-details" style="width: 100%; max-width: 420px; max-height: 240px; overflow-y: auto; background: rgba(255,255,255,0.05); border-radius: 14px; padding: 16px; margin-bottom: 20px; text-align: left;"></div>
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 420px;">
         <button class="wizard-btn" style="background: rgba(255,255,255,0.08); color: white; box-shadow: none; margin-top: 0;" onclick="hideLotCloseOverlay()">CONTINUE LOT</button>
-        <button class="wizard-btn" style="margin-top: 0;" onclick="finalizeCloseInboundLot()">START NEW LOT</button>
+        <button class="wizard-btn" style="margin-top: 0;" onclick="finalizeCloseInboundLot()">Finish Lot</button>
     </div>
 </div>
 
@@ -1017,21 +1057,11 @@
     <div id="outbound-close-details" style="width: 100%; max-width: 420px; max-height: 240px; overflow-y: auto; background: rgba(255,255,255,0.05); border-radius: 14px; padding: 16px; margin-bottom: 20px; text-align: left;"></div>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%; max-width:420px;">
         <button class="wizard-btn" style="background: rgba(255,255,255,0.08); color: white; box-shadow: none; margin-top: 0;" onclick="hideOutboundCloseOverlay()">CONTINUE</button>
-        <button class="wizard-btn" style="margin-top: 0;" onclick="finalizeCloseOutboundSession()">START NEW DISPATCH</button>
+        <button class="wizard-btn" style="margin-top: 0;" onclick="finalizeCloseOutboundSession()">Finish Dispatch</button>
     </div>
 </div>
 
 <!-- Floating Scan Feedback Card -->
-<div id="scan-feedback-card">
-    <div class="feedback-header">
-        <div class="feedback-status" id="fb-status">ITEM MATCHED</div>
-        <div class="feedback-progress-txt" id="fb-progress">2 / 5</div>
-    </div>
-    <div class="feedback-item" id="fb-name">Product Name Loading...</div>
-    <button class="undo-btn" id="fb-undo" onclick="undoLastScan()">
-        UNDO SCAN
-    </button>
-</div>
 
 <div id="scanner-login-overlay">
     <div class="wizard-step active">
@@ -1067,53 +1097,81 @@
 </div>
 
 <div class="app-container" inert>
-    <div class="status-header">
-        <div class="header-top">
-            <div style="display: flex; gap: 10px; align-items: center;">
-                <div class="mode-indicator" id="mode-display" onclick="toggleSettings()">INBOUND</div>
-                <div class="session-badge" id="session-display" style="display: none;" onclick="confirmResetSession()" data-warehouse-only>LOT: 0</div>
-            </div>
-            <div class="dn-badge" id="active-dn-display" style="display: none;">FIX DN</div>
-        </div>
-        <div id="scanner-current-operator" data-warehouse-only></div>
-        <div class="header-bottom" id="header-entity-row" onclick="promptEntityAction()" data-warehouse-only>
-            <div class="entity-badge">
-                <span id="entity-icon">📍</span>
-                <span id="entity-name">SELECT CUSTOMER</span>
-                <span class="count-sub-badge" id="entity-count">0</span>
-            </div>
-        </div>
+    <div class="status-header" data-attendance-only>
+        <button type="button" class="mode-indicator" id="mode-display" onclick="toggleSettings()">Attendance Settings</button>
     </div>
+    <header class="employee-shell" id="employee-header" data-warehouse-only>
+        <div class="employee-operator">
+            <span id="scanner-current-operator"></span>
+            <button type="button" class="employee-button" onclick="switchScannerOperator()">Switch Operator</button>
+        </div>
+        <div class="employee-nav">
+            <button type="button" class="employee-button" id="employee-tasks" onclick="showEmployeeTasks()" hidden>Tasks</button>
+            <button type="button" class="employee-button" id="employee-more" onclick="toggleSettings()">More</button>
+            <span id="employee-count" hidden></span>
+        </div>
+        <div id="scan-feedback-card">
+            <div role="status" aria-live="polite" aria-atomic="true">
+                <div class="feedback-status" id="fb-status"></div>
+                <div class="feedback-item" id="fb-name"></div>
+                <div class="feedback-progress-txt" id="fb-progress"></div>
+            </div>
+            <button type="button" class="employee-button" id="fb-undo" onclick="undoLastScan()" hidden>Undo last dispatch</button>
+        </div>
+    </header>
+    <section class="employee-shell" id="employee-chooser" data-warehouse-only aria-labelledby="employee-chooser-title">
+        <h1 id="employee-chooser-title" tabindex="-1">Choose a task</h1>
+        <div class="employee-actions">
+            <button type="button" class="employee-button employee-task employee-primary" onclick="selectEmployeeTask('In')">Receive Cartons</button>
+            <button type="button" class="employee-button employee-task" onclick="selectEmployeeTask('Delivery')">Dispatch Cartons</button>
+        </div>
+    </section>
+    <form class="employee-shell" id="employee-setup" data-warehouse-only onsubmit="startEmployeeScan(event)">
+        <h1 id="employee-setup-title" tabindex="-1">Receive Cartons</h1>
+        <div class="setting-box" id="source-type-container">
+            <label class="setting-label" for="source-type">Where are the cartons coming from?</label>
+            <select id="source-type" onchange="updateSourceType()">
+                <option value="">Choose a source</option>
+                <option value="Internal Production">Production</option>
+                <option value="Purchase">Purchase</option>
+                <option value="Return Stock">Return</option>
+            </select>
+        </div>
+        <div class="setting-box" id="supplier-container" style="display:none">
+            <label class="setting-label" for="supplier-input">Supplier</label>
+            <input type="text" id="supplier-input" list="supplier-list" class="wizard-input" autocomplete="off">
+            <datalist id="supplier-list"></datalist>
+        </div>
+        <div class="setting-box" id="customer-container" style="display:none">
+            <label class="setting-label" for="customer-input">Customer</label>
+            <input type="text" id="customer-input" list="customer-list" class="wizard-input" autocomplete="off">
+            <datalist id="customer-list"></datalist>
+        </div>
+        <p id="employee-setup-error" role="alert" hidden></p>
+        <button type="submit" class="employee-button employee-primary">Start Scanning</button>
+    </form>
+    <section class="employee-shell" id="employee-scan" data-warehouse-only aria-labelledby="employee-scan-title">
+        <h1 id="employee-scan-title" tabindex="-1"></h1>
+        <p id="employee-scan-context" hidden></p>
+    </section>
+    <input type="hidden" id="stock-mode" value="In">
+    <datalist id="item-list"></datalist>
 
-    <!-- Workflow Overlay -->
-    <div id="context-overlay">
+    <form id="context-overlay" onsubmit="processWorkflowLog(event)" aria-labelledby="wf-item-name">
         <div class="workflow-header">
-            <div id="wf-type-badge" style="display:inline-block; padding: 4px 10px; border-radius: 20px; font-size: 0.65rem; background: var(--primary); margin-bottom: 15px; font-weight: 700; letter-spacing: 1px;">INBOUND</div>
-            <div class="workflow-title" id="wf-item-name">Checking Record...</div>
-            <div class="workflow-subtitle" id="wf-item-info">Carton: CRT-0001 | 📦 25kg</div>
+            <h2 class="workflow-title" id="wf-item-name">Identify carton</h2>
+            <p class="workflow-subtitle" id="wf-item-info"></p>
         </div>
-
-        <div id="source-selector" style="display: none;">
-            <div style="font-size: 0.8rem; color: #64748b; margin-bottom: 10px; font-weight: 600;">SOURCE WORKFLOW</div>
-            <div class="branch-grid">
-                <div class="branch-btn" id="btn-Production" onclick="setBranch('Production')">Production</div>
-                <div class="branch-btn" id="btn-Purchase" onclick="setBranch('Purchase')">Purchase</div>
-                <div class="branch-btn" id="btn-Return" onclick="setBranch('Return')">Return</div>
-            </div>
+        <div class="setting-box">
+            <label class="setting-label" for="wf-item-id">Product</label>
+            <input type="text" id="wf-item-id" list="item-list" class="wizard-input" autocomplete="off" required>
         </div>
-
-        <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
-            <div id="metadata-label" style="font-size: 0.8rem; color: #64748b; margin-bottom: 10px; font-weight: 600;">SELECT CUSTOMER</div>
-            <div class="metadata-list" id="metadata-results">
-                <!-- Data injected here -->
-            </div>
+        <p id="employee-workflow-error" role="alert"></p>
+        <div class="employee-actions">
+            <button type="submit" class="employee-button employee-primary">Receive Carton</button>
+            <button type="button" class="employee-button" onclick="if (!employeeTaskBusy()) closeWorkflow()">Cancel</button>
         </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-            <button onclick="closeWorkflow()" style="background: rgba(255,255,255,0.05); border: none; color: #94a3b8; padding: 15px; border-radius: 12px; font-weight: 600;">CANCEL</button>
-            <button id="wf-confirm-btn" style="background: var(--success); border: none; color: white; padding: 15px; border-radius: 12px; font-weight: 700; display: none;">CONFIRM</button>
-        </div>
-    </div>
+    </form>
 
     <!-- Attendance Confirmation -->
     <div id="attendance-confirm-overlay">
@@ -1151,20 +1209,20 @@
             <div class="scanner-chip scanner-status-pill" id="scanner-align-pill">ALIGN QR IN FRAME</div>
         </div>
         <!-- Overlays -->
-        <button class="reader-btn" onclick="promptManualEntry()" id="btn-manual" style="left: 20px;">
+        <button class="reader-btn" onclick="promptManualEntry()" id="btn-manual" aria-label="Enter employee code" data-attendance-only style="left: 20px;">
             <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.121 2.121 0 113 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
         </button>
-        <button class="reader-btn" onclick="restartScanner('manual')" id="btn-restart" style="right: 20px; bottom: 80px;">
+        <button class="reader-btn" onclick="restartScanner('manual')" id="btn-restart" aria-label="Restart camera" data-attendance-only style="right: 20px; bottom: 80px;">
             <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         </button>
-        <button class="reader-btn" onclick="toggleTorch()" id="btn-torch" style="right: 20px; display: none;">
+        <button class="reader-btn" onclick="toggleTorch()" id="btn-torch" aria-label="Toggle flashlight" style="right: 20px; display: none;">
             <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
         </button>
     </div>
 
-    <div id="status-overlay">
-        <div id="status-title" style="font-size: 1.5rem; font-weight: 600; margin-bottom: 5px;">MATCH</div>
-        <div id="status-msg" style="font-size: 0.9rem; color: #cbd5e1;">Item verified successfully</div>
+    <div class="employee-shell employee-actions" id="employee-scan-actions" data-warehouse-only>
+        <button type="button" class="employee-button" id="employee-manual" onclick="promptManualEntry()">Enter carton number</button>
+        <button type="button" class="employee-button employee-primary" id="employee-finish" onclick="finishEmployeeTask()">Finish Lot</button>
     </div>
 
     <div id="history-panel">
@@ -1177,7 +1235,7 @@
                     </div>
                     <div class="dn-session-actions">
                         <button class="dn-session-btn" id="checklist-toggle-btn" onclick="toggleChecklist()">VIEW ITEMS</button>
-                        <button class="dn-session-btn danger" onclick="clearDN()">CLEAR DN</button>
+                        <button class="dn-session-btn danger" onclick="clearDN()">Change Delivery Note</button>
                     </div>
                 </div>
                 <div class="dn-progress-stats" id="checklist-stats"></div>
@@ -1205,7 +1263,7 @@
                 <div class="summary-stats" id="truck-stats"></div>
                 <div id="truck-summary" class="summary-list"></div>
             </div>
-            <div class="summary-card">
+            <div class="summary-card" id="recent-card">
                 <div class="summary-head">
                     <div>
                         <div class="summary-title">Recent Scans</div>
@@ -1221,10 +1279,6 @@
                         <div id="recent-inline-items"></div>
                     </div>
                 </div>
-            </div>
-            <div class="blocked-section" id="blocked-panel" style="display:none;">
-                <h3 style="margin:0 0 10px 0; font-size:0.85rem; color:#fca5a5;">Blocked Scans</h3>
-                <div id="blocked-items"></div>
             </div>
         </div>
     </div>
@@ -1242,65 +1296,21 @@
         </div>
         <div class="activity-body">
             <div id="history-items"></div>
+            <div class="blocked-section" id="blocked-panel" style="display:none;">
+                <h3 style="margin:0 0 10px 0; font-size:0.85rem; color:#fca5a5;">Blocked Scans</h3>
+                <div id="blocked-items"></div>
+            </div>
         </div>
     </div>
 </div>
 
 <div id="settings-panel">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
-        <h2 style="margin: 0;">Scanner Control</h2>
-        <button onclick="toggleSettings()" style="background: none; border: none; color: var(--primary); font-size: 1.2rem;">&times;</button>
+        <h2 id="scanner-settings-title" style="margin: 0;">More</h2>
+        <button onclick="toggleSettings()" aria-label="Close settings" style="background: none; border: none; color: var(--primary); font-size: 1.2rem;">&times;</button>
     </div>
     <div class="settings-grid">
-        <div class="settings-grid" style="margin-top: 0;" data-warehouse-only>
-        <div class="settings-section-title">Workflow</div>
-        <div class="setting-box">
-            <span class="setting-label">Stock Mode</span>
-            <select id="stock-mode" onchange="updateStockMode()">
-                <option value="Delivery">Pick & Scan (DN Verify)</option>
-                <option value="In">Inbound</option>
-                <option value="Out">Customer Dispatch</option>
-            </select>
-            <div class="settings-hint" style="margin-top:10px;">Choose how carton scans should be interpreted right now.</div>
-        </div>
-        <div class="settings-section-title">Inbound Source</div>
-        <div class="setting-box" id="source-type-container" style="display: none;">
-            <span class="setting-label">Source Type</span>
-            <select id="source-type" onchange="handleSourceTypeChange()">
-                <option value="Internal Production">Internal Production</option>
-                <option value="Purchase">Purchase</option>
-                <option value="Return Stock">Return Stock</option>
-            </select>
-        </div>
-        <div class="setting-box" id="supplier-container" style="display: none;">
-            <span class="setting-label">Supplier</span>
-            <input type="text" id="supplier-input" list="supplier-list" placeholder="Search Supplier..." class="wizard-input" style="padding: 8px; margin:0;" autocomplete="off" onchange="rememberSupplierInput(this.value)">
-            <datalist id="supplier-list"></datalist>
-        </div>
-        <div class="setting-box" id="customer-container" style="display: none;">
-            <span class="setting-label">Customer</span>
-            <input type="text" id="customer-input" list="customer-list" placeholder="Search Customer..." class="wizard-input" style="padding: 8px; margin:0;" autocomplete="off" onchange="rememberCustomerInput(this.value)">
-            <datalist id="customer-list"></datalist>
-        </div>
-        <div class="settings-section-title">Session Actions</div>
-        <div class="setting-box" id="inbound-lot-actions" style="display: none;">
-            <span class="setting-label">Lot Actions</span>
-            <div class="context-actions">
-                <button class="context-btn ghost" onclick="continueCurrentLot()">Continue Current Lot</button>
-                <button class="context-btn primary" onclick="confirmCloseInboundLot()">Start New Lot</button>
-            </div>
-        </div>
-        <div class="setting-box" id="outbound-session-actions" style="display: none;">
-            <span class="setting-label">Dispatch Actions</span>
-            <div class="context-actions">
-                <button class="context-btn ghost" onclick="continueOutboundSession()">Continue Dispatch</button>
-                <button class="context-btn primary" onclick="confirmCloseOutboundSession()">Start New Dispatch</button>
-            </div>
-        </div>
-        <datalist id="item-list"></datalist>
-        </div>
-        <div class="settings-section-title">Device</div>
-        <div class="setting-row">
+        <div class="setting-row" data-attendance-only>
             <div>
                 <div style="font-weight: 600; color: white;">Auto-Confirm Attendance</div>
                 <div style="font-size: 0.8rem; color: #94a3b8;">Automatically log after 3 seconds</div>
@@ -1318,10 +1328,11 @@
             </div>
         </div>
         <div class="settings-actions">
-            <button class="secondary-btn" onclick="restartScanner('manual')">Restart Camera</button>
+            <button class="secondary-btn" id="settings-restart" onclick="restartFromSettings()">Restart Camera</button>
             <button class="secondary-btn" onclick="resetWizard()" data-attendance-only>Reset Attendance Setup</button>
+            <button class="secondary-btn" onclick="selectEmployeeTask('Out')" data-warehouse-only>Dispatch without a Delivery Note</button>
+            <button class="secondary-btn" onclick="openEmployeeActivity()" data-warehouse-only>Full Activity</button>
             <button class="secondary-btn" onclick="resumeSavedSession()" data-warehouse-only>Resume Saved Session</button>
-            <button class="secondary-btn" onclick="switchScannerOperator()" data-warehouse-only>Switch Operator</button>
             <button class="primary-btn" onclick="toggleSettings()">Done</button>
         </div>
     </div>
@@ -1399,14 +1410,12 @@
     let dnMatchCount = 0;
     let dnTotalCount = 0;
     
-    // Global Metadata
-    let suppliersData = [];
-    let customersData = [];
-    let itemsData = [];
-    
     let truckTotal = 0;
     let mappingCount = 0;
     let summaryScope = 'In';
+    let employeeView = 'choose';
+    let employeeTransition = false;
+    let currentWorkflowScan = null;
     let activeCustomer = '';
     let activeCustomerName = '';
     let activeInboundSource = null;
@@ -1478,11 +1487,13 @@
         sessionRestoreInFlight = true;
         try {
             const session = await fetchSavedSession(key);
-            if (getSummaryScope() !== mode || scannerStorage.getItem(storageKey) !== key || !session) return;
-            if (session.status === 'Closed') {
+            if (getSummaryScope() !== mode || scannerStorage.getItem(storageKey) !== key) return false;
+            if (!session || session.status === 'Closed') {
                 scannerStorage.removeItem(storageKey);
                 resetSummaryState();
+                if (mode === 'In') clearInboundSource();
                 if (mode === 'Out') {
+                    scannerStorage.removeItem('employee_dispatch_customer');
                     outboundSessionCartons = [];
                     scannerStorage.removeItem('scanner_outbound_cartons');
                 }
@@ -1491,7 +1502,8 @@
                 applySavedSession(session);
             }
         } catch (error) {
-            showStatus('SESSION RESTORE', error.message, 'warning');
+            showStatus('Could not reopen session', error.message, 'warning');
+            return false;
         } finally {
             sessionRestoreInFlight = false;
         }
@@ -1515,35 +1527,41 @@
             scannerStorage.removeItem(storageKey);
             return true;
         } catch (error) {
-            showStatus('SESSION ERROR', error.message, 'error');
+            hideLotCloseOverlay();
+            hideOutboundCloseOverlay();
+            showStatus('Could not finish task', error.message, 'error');
             return false;
         }
     }
 
     async function resumeSavedSession() {
-        if (scanRequestInFlight || sessionRestoreInFlight) return;
-        if (truckTotal > 0) {
-            showStatus('CLOSE SESSION FIRST', 'Close the current lot or dispatch before resuming another.', 'warning');
-            return;
-        }
-        const key = prompt('Enter the Session ID from Warehouse Hub > Scan Sessions:')?.trim();
+        if (employeeTaskBusy()) return;
+        const key = prompt('Enter the Session ID from Warehouse Hub > Scan Sessions')?.trim();
         if (!key) return;
+        document.getElementById('settings-panel').style.display = 'none';
         sessionRestoreInFlight = true;
+        let session;
         try {
-            const session = await fetchSavedSession(key);
-            if (!session || session.status !== 'Open') throw new Error('Open session not found');
-            scannerStorage.setItem(`scanner_server_session_${session.mode}`, session.session_key);
-            summaryScope = session.mode;
-            scannerStorage.setItem('scanner_summary_scope', summaryScope);
-            document.getElementById('stock-mode').value = session.mode;
-            updateStockMode();
-            applySavedSession(session);
-            showStatus('SESSION RESTORED', `${session.cartons} CTN recovered`, 'success');
+            session = await fetchSavedSession(key);
+            if (session?.status !== 'Open') throw new Error('Open session not found.');
+            const storageKey = `scanner_server_session_${session.mode}`;
+            const currentKey = scannerStorage.getItem(storageKey);
+            if (currentKey && currentKey !== session.session_key) {
+                const current = await fetchSavedSession(currentKey);
+                if (current?.status === 'Open' && current.cartons > 0) {
+                    throw new Error('Finish the existing task before resuming another session of this type.');
+                }
+            }
+            scannerStorage.setItem(storageKey, session.session_key);
         } catch (error) {
-            showStatus('RESTORE FAILED', error.message, 'error');
+            showStatus('Could not resume session', error.message, 'error');
+            return;
         } finally {
             sessionRestoreInFlight = false;
         }
+        const mode = session.mode === 'In' ? 'In' : 'Delivery';
+        await selectEmployeeTask(mode, session);
+        showStatus('Session restored', `${session.cartons} cartons recovered`, 'success');
     }
 
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1615,6 +1633,7 @@
             el.className = `scanner-chip${tone ? ` ${tone}` : ''}`;
         }
         if (alignEl) {
+            alignEl.hidden = !attendanceOnly && !!tone;
             alignEl.textContent = label === 'ALIGN QR IN FRAME' ? label : 'ALIGN QR IN FRAME';
             alignEl.className = `scanner-chip scanner-status-pill${label === 'ALIGN QR IN FRAME' ? (tone ? ` ${tone}` : '') : ''}`;
         }
@@ -1721,12 +1740,14 @@
         clearScannerRecoveryTimer();
         scannerState = 'starting';
         setScannerHealth('STARTING CAMERA', 'warning');
-        if (!html5QrCode) {
-            html5QrCode = new Html5Qrcode("reader");
-        }
         try {
-            await html5QrCode.start({ facingMode: "environment" }, getScannerConfig(), onScanSuccess, onScanFailure);
+            if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+            await html5QrCode.start({ facingMode: "environment" }, getScannerConfig(), decodedText => onScanSuccess(decodedText), onScanFailure);
             scannerState = 'running';
+            if (!scannerReady || document.hidden) {
+                await stopScanner();
+                return;
+            }
             lastDecodeTickAt = Date.now();
             lastVideoFrameTime = 0;
             scansSinceRestart = 0;
@@ -1743,12 +1764,16 @@
         } catch (err) {
             console.error("Scanner init error:", err);
             scannerState = 'idle';
-            setScannerHealth('CAMERA RETRYING', 'warning');
-            scheduleScannerRecovery('recover', 1200);
+            if (attendanceOnly) {
+                scheduleScannerRecovery('recover', 1200);
+            } else if (scannerReady) {
+                setScannerHealth('Camera unavailable', 'warning');
+            }
         }
     }
 
     async function restartScanner(reason = 'manual') {
+        if (!scannerReady || scannerState === 'starting' || scannerState === 'stopping') return;
         setScannerHealth(reason === 'manual' ? 'RESTARTING CAMERA' : 'RECOVERING CAMERA', 'warning');
         await stopScanner();
         scheduleScannerRecovery(reason, 250);
@@ -1764,183 +1789,111 @@
                 document.getElementById('btn-torch').style.display = 'none';
             });
     }
-    async function onScanSuccess(decodedText) {
-        if (!scannerReady || isScanningBlocked || scanRequestInFlight || sessionRestoreInFlight) return;
+    function warehouseOverlayOpen() {
+        return currentWorkflowScan || document.getElementById('activity-overlay').classList.contains('open') || [
+            'settings-panel', 'lot-close-overlay', 'outbound-close-overlay',
+            'delivery-completion-overlay',
+        ].some(id => ['block', 'flex'].includes(document.getElementById(id).style.display));
+    }
+
+    async function onScanSuccess(decodedText, manualNote = null, manual = false) {
+        if (!scannerReady || isScanningBlocked || employeeTaskBusy()) return;
+        if (attendanceOnly ? pendingScanData : employeeView !== 'scan' || warehouseOverlayOpen()) return;
         const scanNow = Date.now();
-        const isSameCode = decodedText === lastScannedValue;
-        const repeatCooldown = isSameCode ? 1800 : 1200;
-        if (scanNow - lastScanAt < repeatCooldown) return;
+        const repeatCooldown = decodedText === lastScannedValue ? 1800 : 1200;
+        if (!manual && scanNow - lastScanAt < repeatCooldown) return;
         lastScanAt = scanNow;
         lastScannedValue = decodedText;
-        lastDecodeTickAt = lastScanAt;
+        lastDecodeTickAt = scanNow;
         scansSinceRestart += 1;
-        setScannerHealth('SCANNING ACTIVE');
         isScanningBlocked = true;
         scanRequestInFlight = true;
-        
+
         try {
-            // 1. Identity Detection
-            const dnId = deliveryNoteIdFromScan(decodedText);
             const isStaff = decodedText.startsWith('msqr1.');
-
-            // 2. Routing
-            if (isStaff) {
-                handleAttendance(decodedText);
-                return;
-            }
-
             if (attendanceOnly) {
-                showStatus('EMPLOYEE QR REQUIRED', 'Use the warehouse scanner for cartons and Delivery Notes.', 'warning');
+                if (isStaff) await handleAttendance(decodedText);
+                else showStatus('Employee QR required', 'Use the warehouse scanner for cartons and Delivery Notes.', 'warning');
                 return;
             }
-
-            if (dnId || stockMode === 'Delivery') {
+            if (isStaff) {
+                showStatus('Employee card', 'Use the attendance scanner to check in or out.', 'warning');
+                playSound('blocked'); vibrate('error');
+                return;
+            }
+            const dnId = manualNote || deliveryNoteIdFromScan(decodedText);
+            if (stockMode === 'Delivery') {
                 await handleDeliveryVerification(decodedText, dnId);
                 return;
             }
-
-            // 3. Intelligent Workflow (Inbound vs Outbound)
-            showStatus("CHECKING", "Fetching carton status...", 'warning');
-            const query = new URLSearchParams({cartons: JSON.stringify([decodedText])});
-            const res = await fetchSession(`/api/method/warehouse_manager.api.check_carton_statuses?${query}`);
-            if (!res.ok) {
-                const errData = await res.json().catch(() => ({}));
-                const backendMsg = errData.message || (errData._server_messages ? JSON.parse(JSON.parse(errData._server_messages)[0]).message : "Server Rejected Request");
-                throw new Error(backendMsg);
-            }
-            
-            const data = await res.json();
-            if (!data.message || !data.message[0]) throw new Error("Invalid server response");
-            
-            const status = data.message[0];
-
-            // 4. Strict DN Block (Early Feedback)
-            if (stockMode === 'Delivery' && activeDN && status.item && status.item !== 'Unknown') {
-                const dnItems = JSON.parse(scannerStorage.getItem('scanner_dn_checklist') || '{}');
-                const itCode = status.item.trim().toUpperCase();
-                if (!dnItems[itCode]) {
-                    showStatus("WRONG PRODUCT", `Item ${status.item_name} not matched with DN ${activeDN.dn_id}`, 'error');
-                    playSound('error'); vibrate('error');
-                    return;
-                }
-            }
-
-            if (status.move_type === 'Done') {
-                showStatus("LOCKED", "This carton is already processed (In & Out)", 'error');
-                playSound('error'); vibrate('error');
-                return;
-            }
-
-            const inboundGuard = getInboundGuardMessage();
-            if (inboundGuard) {
-                showStatus("FIX INBOUND", inboundGuard, 'warning');
-                openSettings();
-                playSound('error'); vibrate('error');
-                return;
-            }
-
-            if (stockMode === 'In' && status.current_status === 'In Stock') {
-                showStatus("ALREADY IN STOCK", `${status.item_name || status.item || status.carton_no} is already in stock`, 'error');
-                playSound('error'); vibrate('error');
-                return;
-            }
-
-            if (stockMode !== 'In' && status.current_status === 'Dispatched') {
-                showStatus("ALREADY DISPATCHED", `${status.item_name || status.item || status.carton_no} is already dispatched`, 'error');
-                playSound('error'); vibrate('error');
-                return;
-            }
-
-            if (stockMode === 'In' && status.current_status === 'Dispatched') {
-                const inboundSelection = getInboundSourceSelection();
-                const selectedSource = document.getElementById('source-type')?.value;
-                const isReturnStock = selectedSource === 'Return Stock' || inboundSelection?.source_type === 'Return Stock';
-                if (!isReturnStock) {
-                    showStatus("RETURN SOURCE REQUIRED", `${status.item_name || status.item || status.carton_no} is dispatched. Select Return Stock to receive it back.`, 'warning');
-                    openSettings();
-                    playSound('error'); vibrate('error');
-                    return;
-                }
-            }
-
-            const outboundGuard = getOutboundGuardMessage(status);
-            if (outboundGuard) {
-                showStatus("FIX OUTBOUND", outboundGuard, 'warning');
-                addBlockedScan(status.carton_no || decodedText, outboundGuard, stockMode);
-                openSettings();
+            if (dnId) {
+                showStatus('Delivery Note scanned', 'Choose Dispatch Cartons under Tasks to load a Delivery Note.', 'warning');
                 playSound('blocked'); vibrate('error');
                 return;
             }
 
-            // Decide Workflow
-            if (status.move_type === 'Out') {
-                if (activeCustomer) {
-                    // AUTO-LOG for Outbound if customer is already set
-                    await handleStockLog(decodedText, (res, error) => {
-                        if (!res || res.status !== "success") {
-                            const errorMsg = error || (res ? res.message : "Dispatch failed");
-                            showStatus("BLOCK", errorMsg, 'error');
-                            addBlockedScan(status.carton_no || decodedText, errorMsg, stockMode);
-                            playSound('blocked'); vibrate('error');
-                            return;
-                        }
-                        updateSessionStats(res);
-                        showOutboundScanCard(res.item_name, res.carton_no, `${truckTotal} CTN dispatched`, activeCustomerName);
-                        playSound('success'); vibrate('success');
-                        showStatus("SUCCESS", `DISPATCHED: ${res.item_name}`, 'success');
-                    }, { mode: 'Out', customer: activeCustomer });
-                } else {
-                    showWorkflow('Out', status);
-                }
-            } else if (status.move_type === 'In') {
-                if (stockMode === 'In') {
-                    // AUTO-LOG logic if session source is already set
-                    const inboundSelection = getInboundSourceSelection();
-
-                    if (inboundSelection) {
-                        // We have enough info to auto-log
-                        const params = {
-                            mode: 'In',
-                            source_type: inboundSelection.source_type,
-                            supplier: inboundSelection.supplier || null,
-                            customer: inboundSelection.customer || null
-                        };
-                        await handleStockLog(decodedText, (res, error) => {
-                            if (!res || res.status !== "success") {
-                                const errorMsg = error || (res ? res.message : "Inbound failed");
-                                showStatus("BLOCK", errorMsg, 'error');
-                                addBlockedScan(status.carton_no || decodedText, errorMsg, stockMode);
-                                playSound('blocked'); vibrate('error');
-                                return;
-                            }
-                            updateSessionStats(res);
-                            showInboundScanCard(res.item_name, res.carton_no, res.qty, res.uom);
-                            playSound('success'); vibrate('success');
-                            showStatus("SUCCESS", `STOCK IN: ${res.item_name}`, 'success');
-                        }, params);
-                    } else {
-                        // Ask the user
-                        showWorkflow('In', status);
-                    }
-                } else {
-                    // Wrong mode? 
-                    showWorkflow('In', status);
-                }
+            const inbound = stockMode === 'In';
+            const inboundSelection = inbound ? getInboundSourceSelection() : null;
+            const guard = inbound
+                ? (!inboundSelection?.source_type ? 'Choose a source before receiving cartons.' : null)
+                : getOutboundGuardMessage({ carton_no: decodedText });
+            if (guard) {
+                showStatus('Scan blocked', guard, 'warning');
+                if (!inbound) addBlockedScan(decodedText, guard, stockMode);
+                playSound('blocked'); vibrate('error');
                 return;
             }
-        } catch (e) {
-            console.error(e);
-            const errorMsg = e.message || "Unknown Verification Error";
-            showStatus("ERROR", errorMsg, 'error');
+
+            const query = new URLSearchParams({cartons: JSON.stringify([decodedText])});
+            const response = await fetchSession(`/api/method/warehouse_manager.api.check_carton_statuses?${query}`);
+            const data = await response.json();
+            if (!response.ok || !data.message?.[0]) throw new Error('Could not check the carton. Try again.');
+            const status = data.message[0];
+            const reason = inbound
+                ? status.current_status === 'In Stock' ? 'This carton is already in stock.'
+                    : status.current_status === 'Dispatched' && inboundSelection.source_type !== 'Return Stock'
+                        ? 'Finish this lot and choose Return to receive this carton.' : null
+                : status.current_status === 'Dispatched' ? 'This carton was already dispatched.'
+                    : status.move_type !== 'Out' ? 'Receive this carton before dispatching it.' : null;
+            if (reason) {
+                showStatus('Scan blocked', reason, 'warning');
+                if (!inbound) addBlockedScan(status.carton_no || decodedText, reason, stockMode);
+                playSound('blocked'); vibrate('error');
+                return;
+            }
+            if (inbound && status.item === 'Unknown' && !decodedText.includes('|')) {
+                showWorkflow(status);
+                return;
+            }
+
+            const params = inbound
+                ? {mode: 'In', source_type: inboundSelection.source_type, supplier: inboundSelection.supplier, customer: inboundSelection.customer}
+                : {mode: 'Out', customer: activeCustomer};
+            await handleStockLog(decodedText, (result, error) => {
+                if (result?.status !== 'success') {
+                    if (inbound && result?.needs_item_selection) {
+                        showWorkflow({carton_no: status.carton_no || decodedText});
+                        return;
+                    }
+                    const message = error || 'Try scanning the carton again.';
+                    showStatus(inbound ? 'Could not receive carton' : 'Could not dispatch carton', message, 'error');
+                    addBlockedScan(status.carton_no || decodedText, message, stockMode);
+                    playSound('blocked'); vibrate('error');
+                    return;
+                }
+                updateSessionStats(result);
+                if (inbound) showInboundScanCard(result.item_name, result.carton_no, result.qty, result.uom);
+                else showOutboundScanCard(result.item_name, result.carton_no, '', activeCustomerName);
+                playSound('success'); vibrate('success');
+            }, params);
+        } catch (error) {
+            showStatus('Scan failed', error.message, 'error');
             playSound('error'); vibrate('error');
         } finally {
-            setTimeout(() => {
-                isScanningBlocked = false;
-                scanRequestInFlight = false;
-            }, 1200);
+            scanRequestInFlight = false;
+            isScanningBlocked = false;
         }
     }
-
 
     function deliveryNoteIdFromScan(text) {
         const code = text.trim();
@@ -1980,7 +1933,6 @@
         scannerStorage.setItem('scanner_dn_checklist', JSON.stringify(dnChecklist));
         scannerStorage.setItem('scanner_dn_match_count', dnMatchCount);
         scannerStorage.setItem('scanner_dn_total_count', dnTotalCount);
-        updateDNBadge();
         renderChecklist();
     }
 
@@ -2006,6 +1958,7 @@
             try {
                 const data = await fetchDeliveryNote(dnId);
                 const isNewDN = activeDN?.dn_id !== data.dn_id;
+                if (isNewDN) lastScanData = null;
                 activeDN = data;
                 scannerStorage.setItem('scanner_active_dn', JSON.stringify(data));
                 document.getElementById('stock-mode').value = 'Delivery';
@@ -2013,35 +1966,34 @@
                 setMapping('Customer', data.customer, data.customer, isNewDN);
                 applyDeliveryProgress(data.items, true);
                 toggleChecklist(false);
-                showStatus('DN READY', data.dn_id, 'success');
+                showStatus('Delivery Note ready', 'Scan the first carton.', 'success');
                 addToHistory(data.dn_id, 'DN Loaded', 'success', 'Note');
                 playSound('success'); vibrate('success');
             } catch (error) {
-                showStatus('DELIVERY NOTE', error.message, 'error');
+                showStatus('Could not load Delivery Note', error.message, 'error');
                 playSound('error'); vibrate('error');
             }
             return;
         }
         if (!activeDN) {
-            showStatus('DELIVERY NOTE REQUIRED', 'Scan or enter a Delivery Note before picking cartons.', 'warning');
+            showStatus('Delivery Note required', 'Scan or enter the Delivery Note number first.', 'warning');
+            playSound('blocked'); vibrate('error');
             return;
         }
         await handleStockLog(text, (res, error) => {
             if (!res || res.status !== 'success') {
                 const reason = error || 'Scan failed';
-                showStatus('SCAN REJECTED', reason, 'error');
+                showStatus('Could not dispatch carton', reason, 'error');
                 addBlockedScan(text, reason, 'Delivery');
                 playSound('blocked'); vibrate('error');
                 return;
             }
             updateSessionStats(res);
             updatePickedDeliveryItem(res);
-            showStatus('SUCCESS', `PICKED: ${res.item_name}`, 'success');
             playSound('success'); vibrate('success');
         }, {mode: 'Out', customer: activeDN.customer});
     }
 
-    let feedbackTimer;
 
     async function undoLastScan() {
         if (!lastScanData || scanRequestInFlight || sessionRestoreInFlight) return;
@@ -2070,9 +2022,10 @@
             document.getElementById('delivery-completion-overlay').style.display = 'none';
             document.getElementById('scan-feedback-card').classList.remove('show');
             addToHistory(stock_log, 'Scan undone', 'success', 'Out');
-            showStatus('REVERTED', 'Scan undone', 'success');
+            showStatus('Dispatch undone', 'The carton is back in stock.', 'success');
         } catch (error) {
-            showStatus('UNDO ERROR', error.message, 'error');
+            document.getElementById('delivery-completion-overlay').style.display = 'none';
+            showStatus('Could not undo dispatch', error.message, 'error');
         } finally {
             scanRequestInFlight = false;
         }
@@ -2099,6 +2052,7 @@
     }
 
     function resetDeliveryScanner() {
+        if (scanRequestInFlight || sessionRestoreInFlight) return;
         lastScanData = null;
         document.getElementById('scan-feedback-card').classList.remove('show');
         activeDN = null;
@@ -2123,7 +2077,6 @@
         document.getElementById('checklist-dn-id').innerText = 'Delivery Note';
         document.getElementById('checklist-customer').innerText = 'Scan DN to start';
         document.getElementById('checklist-stats').innerText = '0 Items Total';
-        updateDNBadge();
         document.getElementById('delivery-completion-overlay').style.display = 'none';
         toggleChecklist(false);
         renderChecklist();
@@ -2135,7 +2088,7 @@
         if (modeEl) modeEl.value = 'Delivery';
         updateStockMode(); 
         
-        showStatus("READY", "Scan next Delivery Note", 'success');
+        showStatus('Ready', 'Scan the next Delivery Note.', 'info');
         addToHistory("System", "Next order ready", 'success', 'System');
     }
 
@@ -2344,15 +2297,16 @@
             return;
         }
         panel.style.display = 'block';
-        el.innerHTML = outboundBlocked.map(log => `
-            <div class="blocked-item">
-                <div style="display:flex; justify-content:space-between; gap:10px;">
-                    <div style="font-weight:700; color:white;">${log.id}</div>
-                    <div style="font-size:0.7rem; color:#fca5a5;">${log.time}</div>
-                </div>
-                <div style="font-size:0.78rem; color:#fecaca; margin-top:4px;">${log.reason}</div>
-            </div>
-        `).join('');
+        el.replaceChildren(...outboundBlocked.map(log => {
+            const row = document.createElement('div');
+            row.className = 'blocked-item';
+            const carton = document.createElement('strong');
+            carton.textContent = log.id;
+            const description = document.createElement('div');
+            description.textContent = log.time + ' · ' + log.reason;
+            row.append(carton, description);
+            return row;
+        }));
     }
 
     async function clearHistory() {
@@ -2435,7 +2389,6 @@
         history = JSON.parse(scannerStorage.getItem('scanner_history') || '[]');
         autoConfirmEnabled = scannerStorage.getItem('scanner_auto_confirm') === 'true';
         recentStripExpanded = scannerStorage.getItem('scanner_recent_expanded') === 'true';
-        selectedBranch = scannerStorage.getItem('last_inbound_source') || 'Production';
         renderHistory();
         renderRecentStrip();
     }
@@ -2453,88 +2406,31 @@
         renderSessionBadges();
     }
 
-    function promptClearCustomer() {
-        if (!activeCustomer) return;
-        if (!confirm(`Clear current customer (${activeCustomerName})?`)) return;
-        setMapping('Customer', '', '', true); // Clear it
-    }
-
-    function promptEntityAction() {
-        if (stockMode === 'In') {
-            toggleSettings(); // Open settings to change production/source
-        } else {
-            promptClearCustomer();
-        }
-    }
-
     function renderSessionBadges() {
-        const truckEl = document.getElementById('session-display');
-        const entityRow = document.getElementById('header-entity-row');
-        const entityNameEl = document.getElementById('entity-name');
-        const entityCountEl = document.getElementById('entity-count');
-        const entityIconEl = document.getElementById('entity-icon');
-        const dnEl = document.getElementById('active-dn-display');
-        
-        // 1. Session Mode & Totals
-        if (truckEl) {
-            if (truckTotal > 0) {
-                truckEl.style.display = 'block';
-                let label = (stockMode === 'In') ? 'LOT' : 'TOTAL';
-                truckEl.innerText = `${label}: ${truckTotal}`;
-            } else {
-                truckEl.style.display = 'none';
-            }
-        }
+        if (attendanceOnly) return;
+        const inbound = stockMode === 'In';
+        const waitingForNote = stockMode === 'Delivery' && !activeDN;
+        const count = document.getElementById('employee-count');
+        count.hidden = employeeView !== 'scan';
+        count.textContent = `${truckTotal} ${truckTotal === 1 ? 'carton' : 'cartons'} ${inbound ? 'received' : 'dispatched'}`;
 
-        // 2. Active Operation Row (New Line)
-        if (entityRow) {
-            entityRow.style.display = 'block';
-            if (entityCountEl) entityCountEl.innerText = mappingCount;
-
-            if (stockMode === 'Out' || stockMode === 'Delivery') {
-                if (entityIconEl) entityIconEl.innerText = '🚚';
-                
-                if (dnEl) dnEl.style.display = 'none';
-
-                if (stockMode === 'Delivery' && activeDN) {
-                    entityRow.style.display = 'none';
-                    entityRow.classList.remove('pulse-alert');
-                    renderTruckSummary();
-                    return;
-                }
-
-                if (entityNameEl) {
-                    if (!activeCustomer) {
-                        entityNameEl.innerText = 'FIX CUSTOMER';
-                        entityRow.classList.add('pulse-alert');
-                    } else {
-                        entityNameEl.innerText = activeCustomerName;
-                        entityRow.classList.remove('pulse-alert');
-                    }
-                }
-            } else if (stockMode === 'In') {
-                if (entityIconEl) entityIconEl.innerText = '🏭';
-                entityRow.classList.remove('pulse-alert');
-                
-                const type = document.getElementById('source-type').value;
-                if (entityNameEl) {
-                    if (type === 'Purchase') {
-                        const s = document.getElementById('supplier-input').value;
-                        entityNameEl.innerText = s || 'FIX SUPPLIER';
-                        if (!s) entityRow.classList.add('pulse-alert');
-                    } else if (type === 'Return Stock') {
-                        const c = document.getElementById('customer-input').value;
-                        entityNameEl.innerText = c || 'FIX CUSTOMER';
-                        if (!c) entityRow.classList.add('pulse-alert');
-                    } else {
-                        entityNameEl.innerText = 'INTERNAL PRODUCTION';
-                    }
-                }
-                if (dnEl) dnEl.style.display = 'none';
-            } else {
-                entityRow.style.display = 'none';
-            }
-        }
+        document.getElementById('employee-scan-title').textContent = waitingForNote ? 'Scan Delivery Note'
+            : inbound ? 'Receive Cartons' : 'Dispatch Cartons';
+        const context = document.getElementById('employee-scan-context');
+        const source = activeInboundSource;
+        const sourceName = source?.source_type === 'Return Stock' ? 'Return' : source?.source_type;
+        context.textContent = inbound
+            ? [sourceName, source?.supplier || source?.customer].filter(Boolean).join(' · ')
+            : stockMode === 'Delivery'
+                ? [activeDN?.dn_id, activeDN?.customer].filter(Boolean).join(' · ')
+                : activeCustomerName || activeCustomer;
+        context.hidden = !context.textContent;
+        document.getElementById('employee-manual').textContent = waitingForNote
+            ? 'Enter delivery note number' : 'Enter carton number';
+        const finish = document.getElementById('employee-finish');
+        finish.textContent = inbound ? 'Finish Lot' : 'Finish Dispatch';
+        finish.hidden = waitingForNote && !truckTotal;
+        renderChecklist();
         renderTruckSummary();
     }
 
@@ -2595,34 +2491,29 @@
         }).join('');
     }
 
-    function confirmResetSession() {
-        if (confirm(`Clear all items from this Truck (${truckTotal} items)?`)) {
-            truckTotal = 0;
-            mappingCount = 0;
-            sessionItems = {};
-            clearInboundSource();
-            scannerStorage.removeItem('scanner_truck_total');
-            scannerStorage.removeItem('scanner_mapping_count');
-            scannerStorage.removeItem('scanner_session_items');
-            renderSessionBadges();
-            showStatus("RESET", "Truck statistics cleared", 'warning');
-        }
+    function showEmployeeFeedback(title, message, progress, tone) {
+        const card = document.getElementById('scan-feedback-card');
+        card.dataset.tone = tone;
+        card.classList.add('show');
+        document.getElementById('fb-status').textContent = title;
+        document.getElementById('fb-name').textContent = message;
+        document.getElementById('fb-progress').textContent = progress || '';
+        document.getElementById('fb-undo').hidden =
+            employeeView !== 'scan' || stockMode === 'In' || !lastScanData;
     }
 
-    function updateDNBadge() {
-        const el = document.getElementById('active-dn-display');
-        if (!el) return;
-        
-        if (!activeDN) {
-            el.style.display = 'none';
-            return;
-        }
-        
-        el.style.display = 'none';
-        el.innerText = `${activeDN.dn_id} [${dnMatchCount} / ${dnTotalCount} items complete]`;
+    function clearEmployeeFeedback() {
+        document.getElementById('scan-feedback-card').classList.remove('show');
     }
 
     function showStatus(title, msg, type) {
+        if (!attendanceOnly) {
+            showEmployeeFeedback(title, msg, '', type);
+            if (currentWorkflowScan && type !== 'success') {
+                document.getElementById('employee-workflow-error').textContent = msg;
+            }
+            return;
+        }
         const ov = document.getElementById('status-overlay');
         const t = document.getElementById('status-title');
         const m = document.getElementById('status-msg');
@@ -2646,7 +2537,7 @@
         const progressBarEl = document.getElementById('checklist-progress-bar');
         const showDeliveryUI = !!activeDN && stockMode === 'Delivery';
         if (panel) panel.style.display = showDeliveryUI ? 'block' : 'none';
-        if (toggleBtn) toggleBtn.innerText = dnItemsExpanded ? 'HIDE ITEMS' : 'VIEW ITEMS';
+        if (toggleBtn) toggleBtn.innerText = dnItemsExpanded ? 'Hide items' : 'View items to pick';
         if (itemsCard) itemsCard.classList.toggle('open', showDeliveryUI && dnItemsExpanded);
         if (!showDeliveryUI) {
             if (container) container.innerHTML = '';
@@ -2711,96 +2602,193 @@
     }
 
     function clearDN() {
-        if (!activeDN && !activeCustomer) {
-            showStatus("CLEAN", "No active delivery note", 'info');
-            return;
-        }
-        if (confirm('Clear the selected DN? Saved scans and dispatch totals will be kept.')) {
-            activeDN = null;
-            dnChecklist = {};
-            dnMatchCount = 0;
-            dnTotalCount = 0;
-            dnItemsExpanded = false;
-            activeCustomer = '';
-            activeCustomerName = '';
-            mappingCount = 0;
-            
-            scannerStorage.removeItem('scanner_active_dn');
-            scannerStorage.removeItem('scanner_dn_checklist');
-            scannerStorage.removeItem('scanner_dn_match_count');
-            scannerStorage.removeItem('scanner_dn_total_count');
-            scannerStorage.removeItem('active_customer_id');
-            scannerStorage.removeItem('active_customer_name');
-            scannerStorage.removeItem('scanner_mapping_count');
-            
-            renderSessionBadges();
-            renderChecklist();
-            renderTruckSummary();
-            toggleChecklist(false);
-            showStatus("DN CLEARED", "Current delivery note removed", 'warning');
-        }
+        if (employeeTaskBusy() || !activeDN) return;
+        if (confirm('Change Delivery Note? Saved scans and dispatch totals will be kept.')) resetDeliveryScanner();
     }
 
     function toggleSettings() {
-        const p = document.getElementById('settings-panel');
-        p.style.display = p.style.display === 'block' ? 'none' : 'block';
+        const panel = document.getElementById('settings-panel');
+        const opening = panel.style.display !== 'block';
+        document.getElementById('settings-restart').hidden = !attendanceOnly && employeeView !== 'scan';
+        panel.style.display = opening ? 'block' : 'none';
+        if (opening) panel.querySelector('button').focus();
+        else document.getElementById(attendanceOnly ? 'mode-display' : 'employee-more').focus();
     }
 
-    function openSettings() {
-        const p = document.getElementById('settings-panel');
-        if (p) p.style.display = 'block';
+    function restartFromSettings() {
+        toggleSettings();
+        restartScanner('manual');
     }
 
     function updateStockMode() {
-        const modeEl = document.getElementById('stock-mode');
-        if (!modeEl) return;
-
-        modeEl.disabled = false; // Never lock the user out of their tools
-        stockMode = modeEl.value;
+        stockMode = document.getElementById('stock-mode').value;
         scannerStorage.setItem('scanner_mode', stockMode);
-        const nextSummaryScope = getSummaryScope(stockMode);
-        if (summaryScope !== nextSummaryScope) {
+        const scope = getSummaryScope();
+        if (summaryScope !== scope) {
             resetSummaryState();
-            summaryScope = nextSummaryScope;
-            scannerStorage.setItem('scanner_summary_scope', summaryScope);
-            restoreServerSession();
-        }
-
-        const modeLabel = (stockMode === 'Delivery') ? 'PICK & SCAN' : (stockMode === 'In' ? 'INBOUND' : 'CUSTOMER DISPATCH');
-        const modeDisplay = document.getElementById('mode-display');
-        if (modeDisplay) modeDisplay.innerText = modeLabel;
-        
-        const dnBadge = document.getElementById('active-dn-display');
-        const sourceCont = document.getElementById('source-type-container');
-        const suppCont = document.getElementById('supplier-container');
-        const custCont = document.getElementById('customer-container');
-        const lotActions = document.getElementById('inbound-lot-actions');
-        const outboundActions = document.getElementById('outbound-session-actions');
-
-        if (stockMode === 'Delivery') {
-            if (dnBadge) dnBadge.style.display = 'none';
-            if (sourceCont) sourceCont.style.display = 'none';
-            if (suppCont) suppCont.style.display = 'none';
-            if (custCont) custCont.style.display = 'none';
-            if (lotActions) lotActions.style.display = 'none';
-            if (outboundActions) outboundActions.style.display = 'block';
-        } else if (stockMode === 'In') {
-            if (dnBadge) dnBadge.style.display = 'none';
-            if (sourceCont) sourceCont.style.display = 'block';
-            if (lotActions) lotActions.style.display = 'block';
-            if (outboundActions) outboundActions.style.display = 'none';
-            updateSourceType();
-        } else {
-            // Outbound
-            if (dnBadge) dnBadge.style.display = 'none';
-            if (sourceCont) sourceCont.style.display = 'none';
-            if (suppCont) suppCont.style.display = 'none';
-            if (custCont) custCont.style.display = 'block';
-            if (lotActions) lotActions.style.display = 'none';
-            if (outboundActions) outboundActions.style.display = 'block';
-            toggleChecklist(false);
+            summaryScope = scope;
+            scannerStorage.setItem('scanner_summary_scope', scope);
         }
         renderSessionBadges();
+    }
+
+    function showEmployeeView(view) {
+        employeeView = view;
+        document.body.dataset.employeeView = view;
+        document.getElementById('employee-tasks').hidden = view === 'choose';
+        const feedback = document.getElementById('scan-feedback-card');
+        if (view === 'scan') document.getElementById('employee-manual').before(feedback);
+        else document.getElementById('employee-header').append(feedback);
+        renderSessionBadges();
+    }
+
+    function employeeTaskBusy() {
+        return employeeTransition || scanRequestInFlight || sessionRestoreInFlight;
+    }
+
+    async function pauseEmployeeScanning() {
+        scannerReady = false;
+        if (scannerState === 'starting') {
+            // A browser permission prompt may still be open. The startup routine
+            // will stop the camera if the current view no longer needs it.
+            clearScannerRecoveryTimer();
+            return;
+        }
+        await stopScanner();
+    }
+
+    async function showEmployeeTasks({ keepFeedback = false } = {}) {
+        if (employeeTaskBusy()) return;
+        employeeTransition = true;
+        try {
+            await pauseEmployeeScanning();
+            if (!keepFeedback) clearEmployeeFeedback();
+            closeWorkflow();
+            showEmployeeView('choose');
+            document.getElementById('employee-chooser-title').focus();
+        } finally {
+            employeeTransition = false;
+        }
+    }
+
+    async function selectEmployeeTask(mode, savedSession = null) {
+        if (employeeTaskBusy()) return;
+        employeeTransition = true;
+        try {
+            await pauseEmployeeScanning();
+            closeWorkflow();
+            document.getElementById('settings-panel').style.display = 'none';
+            clearEmployeeFeedback();
+            lastScanData = null;
+            lastScanAt = 0;
+            document.getElementById('stock-mode').value = mode;
+            updateStockMode();
+            if (savedSession) applySavedSession(savedSession);
+            else if (await restoreServerSession() === false) {
+                showEmployeeView('choose');
+                return;
+            }
+
+            if (mode === 'In' && activeInboundSource?.source_type) {
+                applyInboundSourceSelection(activeInboundSource);
+                openEmployeeScan();
+            } else if (mode === 'Delivery') {
+                if (activeDN) {
+                    try {
+                        const data = await fetchDeliveryNote(activeDN.dn_id, true);
+                        activeDN = data;
+                        scannerStorage.setItem('scanner_active_dn', JSON.stringify(data));
+                        setMapping('Customer', data.customer, data.customer, false);
+                        applyDeliveryProgress(data.items, true);
+                    } catch (error) {
+                        resetDeliveryScanner();
+                        showStatus('Delivery Note unavailable', error.message, 'warning');
+                    }
+                }
+                openEmployeeScan();
+            } else if (mode === 'Out') {
+                const customer = scannerStorage.getItem('employee_dispatch_customer')
+                    || (!activeDN && truckTotal > 0 ? activeCustomer : '');
+                if (customer) {
+                    setMapping('Customer', customer, customer, false);
+                    openEmployeeScan();
+                } else {
+                    prepareEmployeeScan();
+                }
+            } else {
+                prepareEmployeeScan();
+            }
+        } finally {
+            employeeTransition = false;
+        }
+    }
+
+    function prepareEmployeeScan() {
+        const inbound = stockMode === 'In';
+        document.getElementById('employee-setup-title').textContent = inbound
+            ? 'Receive Cartons' : 'Dispatch without a Delivery Note';
+        document.getElementById('source-type-container').style.display = inbound ? 'block' : 'none';
+        document.getElementById('source-type').value = '';
+        document.getElementById('supplier-input').value = '';
+        document.getElementById('customer-input').value = '';
+        document.getElementById('employee-setup-error').hidden = true;
+        updateSourceType();
+        showEmployeeView('setup');
+        document.getElementById('employee-setup-title').focus();
+    }
+
+    function startEmployeeScan(event) {
+        event.preventDefault();
+        if (employeeView !== 'setup' || employeeTaskBusy()) return;
+        const type = document.getElementById('source-type');
+        const supplier = document.getElementById('supplier-input');
+        const customer = document.getElementById('customer-input');
+        const error = document.getElementById('employee-setup-error');
+        const inbound = stockMode === 'In';
+        const required = !inbound || type.value === 'Return Stock' ? customer
+            : type.value === 'Purchase' ? supplier : type;
+        if (!required.value.trim()) {
+            error.textContent = required === customer ? 'Enter a customer.'
+                : required === supplier ? 'Enter a supplier.' : 'Choose a source.';
+            error.hidden = false;
+            required.focus();
+            return;
+        }
+        if (inbound) {
+            saveInboundSource({
+                source_type: type.value === 'Internal Production' ? 'Production' : type.value,
+                ui_source_type: type.value,
+                supplier: type.value === 'Purchase' ? supplier.value.trim() : null,
+                customer: type.value === 'Return Stock' ? customer.value.trim() : null,
+            });
+            applyInboundSourceSelection(activeInboundSource);
+        } else {
+            const selectedCustomer = customer.value.trim();
+            scannerStorage.setItem('employee_dispatch_customer', selectedCustomer);
+            setMapping('Customer', selectedCustomer, selectedCustomer, true);
+        }
+        clearEmployeeFeedback();
+        openEmployeeScan();
+    }
+
+    function openEmployeeScan() {
+        showEmployeeView('scan');
+        document.getElementById('employee-scan-title').focus();
+        enableCameraScanner();
+    }
+
+    function finishEmployeeTask() {
+        if (employeeTaskBusy() || employeeView !== 'scan') return;
+        if (stockMode === 'In') confirmCloseInboundLot();
+        else {
+            document.getElementById('delivery-completion-overlay').style.display = 'none';
+            confirmCloseOutboundSession();
+        }
+    }
+
+    function openEmployeeActivity() {
+        document.getElementById('settings-panel').style.display = 'none';
+        toggleActivityOverlay(true);
     }
 
     function updateSourceType() {
@@ -2809,35 +2797,38 @@
         const custCont = document.getElementById('customer-container');
 
         suppCont.style.display = (type === 'Purchase') ? 'block' : 'none';
-        custCont.style.display = (type === 'Return Stock') ? 'block' : 'none';
+        custCont.style.display = (stockMode === 'Out' || type === 'Return Stock') ? 'block' : 'none';
+    }
+
+    function populateScannerChoices(id, entries) {
+        const list = document.getElementById(id);
+        list.replaceChildren(...entries.map(entry => {
+            const option = document.createElement('option');
+            option.value = entry.name || entry;
+            option.label = entry.item_name || '';
+            return option;
+        }));
     }
 
     async function fetchMetadata() {
         try {
             const response = await fetchSession('/api/method/warehouse_manager.api.get_meta_lists');
-            const r = await response.json();
-            const meta = r.message || {};
-            
-            suppliersData = (meta.suppliers || []).map(s => s.name || s);
-            customersData = (meta.customers || []).map(c => c.name || c);
-            itemsData = meta.items || [];
-
-            const sList = document.getElementById('supplier-list');
-            const cList = document.getElementById('customer-list');
-            const iList = document.getElementById('item-list');
-            
-            if (sList) sList.innerHTML = suppliersData.map(s => `<option value="${s}">`).join('');
-            if (cList) cList.innerHTML = customersData.map(c => `<option value="${c}">`).join('');
-            if (iList) iList.innerHTML = itemsData.map(it => `<option value="${it.name}">${it.item_name}</option>`).join('');
-            
-        } catch (e) {
-            console.error("Failed to fetch metadata", e);
+            const {message = {}} = await response.json();
+            populateScannerChoices('supplier-list', message.suppliers || []);
+            populateScannerChoices('customer-list', message.customers || []);
+            populateScannerChoices('item-list', message.items || []);
+        } catch (error) {
+            console.error('Could not load scanner choices', error);
         }
     }
 
-    function promptManualEntry() {
-        const id = prompt("Enter Carton/Employee ID:");
-        if (id) onScanSuccess(id);
+    async function promptManualEntry() {
+        if (!scannerReady || employeeTaskBusy() || isScanningBlocked) return;
+        const enterNote = !attendanceOnly && stockMode === 'Delivery' && !activeDN;
+        const label = attendanceOnly ? 'Enter employee code' : enterNote
+            ? 'Enter delivery note number' : 'Enter carton number';
+        const id = prompt(label)?.trim();
+        if (id) await onScanSuccess(id, enterNote ? (deliveryNoteIdFromScan(id) || id) : null, true);
     }
 
     function enableCameraScanner() {
@@ -2897,7 +2888,8 @@
             if (passcode) scannerStorage.setItem('scanner_passcode', passcode);
             hydrateSessionFromStorage();
             stockMode = 'Attendance';
-            document.getElementById('mode-display').textContent = 'ATTENDANCE';
+            document.getElementById('mode-display').textContent = 'Attendance Settings';
+            document.getElementById('scanner-settings-title').textContent = 'Attendance Settings';
             if (!passcode) {
                 document.getElementById('wizard-overlay').style.display = 'flex';
                 document.getElementById('wiz-passcode').focus();
@@ -2913,61 +2905,33 @@
         document.getElementById('scanner-current-operator').textContent = `Signed in as ${scannerIdentity.name}`;
         const savedDN = scannerStorage.getItem('scanner_active_dn');
         activeDN = savedDN ? JSON.parse(savedDN) : null;
-        stockMode = activeDN ? 'Delivery' : (scannerStorage.getItem('scanner_mode') || 'In');
-        const scope = getSummaryScope(stockMode);
-        if (summaryScope !== scope) resetSummaryState();
-        summaryScope = scope;
-        scannerStorage.setItem('scanner_summary_scope', scope);
-        document.getElementById('stock-mode').value = stockMode;
-
-        applyInboundSourceSelection(activeInboundSource);
-        updateAutoConfirm(autoConfirmEnabled);
-        updateStockMode();
+        showEmployeeView('choose');
+        document.querySelector('.app-container').inert = false;
         fetchMetadata();
-        await restoreServerSession();
-        if (activeDN) {
-            try {
-                const data = await fetchDeliveryNote(activeDN.dn_id, true);
-                activeDN = data;
-                scannerStorage.setItem('scanner_active_dn', JSON.stringify(data));
-                applyDeliveryProgress(data.items, true);
-                checkDeliveryCompletion();
-            } catch (error) {
-                showStatus('DELIVERY NOTE', error.message, 'warning');
-            }
-        }
-        if (scannerIdentity?.warehouse_allowed) enableCameraScanner();
     }
 
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
-            stopScanner();
+            if (scannerState !== 'starting') stopScanner();
         } else if (scannerReady) {
             scheduleScannerRecovery('visibility', 350);
         }
     });
 
     window.addEventListener('focus', () => {
-        if (scannerReady && scannerState !== 'running') {
-            scheduleScannerRecovery('focus', 250);
-        }
+        if (scannerReady && scannerState !== 'running') scheduleScannerRecovery('focus', 250);
     });
 
     window.addEventListener('pageshow', () => {
-        if (scannerReady && scannerState !== 'running') {
-            scheduleScannerRecovery('pageshow', 250);
-        }
+        if (scannerReady && scannerState !== 'running') scheduleScannerRecovery('pageshow', 250);
     });
 
     window.addEventListener('beforeunload', () => {
-        stopScanner();
+        scannerReady = false;
+        if (scannerState !== 'starting') stopScanner();
     });
 
     window.addEventListener('load', initializeScannerApp);
-
-    // Intelligent Workflow Logic
-    let currentWorkflowScan = null;
-    let selectedBranch = 'Production';
 
     function saveInboundSource(source) {
         activeInboundSource = source;
@@ -2996,13 +2960,6 @@
         if (overlay) overlay.style.display = 'none';
     }
 
-    function continueOutboundSession() {
-        const panel = document.getElementById('settings-panel');
-        if (panel && panel.style.display === 'block') panel.style.display = 'none';
-        hideOutboundCloseOverlay();
-        showStatus('DISPATCH ACTIVE', 'Continuing current outbound session', 'success');
-    }
-
     function confirmCloseOutboundSession() {
         if (stockMode !== 'Out' && stockMode !== 'Delivery') return;
         const overlay = document.getElementById('outbound-close-overlay');
@@ -3010,19 +2967,22 @@
         const details = document.getElementById('outbound-close-details');
         if (!overlay || !summary || !details) return;
         summary.innerText = `${truckTotal} cartons dispatched in this session`;
-        details.innerHTML = `
-            <div style="display:grid; gap:10px;">
-                <div><strong style="color:white;">Mode</strong><div style="color:#cbd5e1; margin-top:4px;">${stockMode === 'Delivery' ? 'Pick & Scan' : 'Customer Dispatch'}</div></div>
-                <div><strong style="color:white;">Customer</strong><div style="color:#cbd5e1; margin-top:4px;">${activeDN ? (activeDN.customer || activeCustomerName || 'Not set') : (activeCustomerName || 'Not set')}</div></div>
-                <div><strong style="color:white;">Delivery Note</strong><div style="color:#cbd5e1; margin-top:4px;">${activeDN ? activeDN.dn_id : 'No active DN'}</div></div>
-                <div><strong style="color:white;">Blocked Scans</strong><div style="color:#cbd5e1; margin-top:4px;">${outboundBlocked.length}</div></div>
-            </div>
-        `;
+        details.textContent = stockMode === 'Delivery'
+            ? [activeDN?.dn_id, activeDN?.customer].filter(Boolean).join(' · ')
+            : activeCustomerName;
         overlay.style.display = 'flex';
     }
 
     async function finalizeCloseOutboundSession() {
-        if (!await closeServerSession('Out')) return;
+        if (employeeTaskBusy()) return;
+        employeeTransition = true;
+        let closed;
+        try {
+            closed = await closeServerSession('Out');
+        } finally {
+            employeeTransition = false;
+        }
+        if (!closed) return;
         hideOutboundCloseOverlay();
         activeDN = null;
         dnChecklist = {};
@@ -3057,7 +3017,10 @@
         const modeEl = document.getElementById('stock-mode');
         if (modeEl) modeEl.value = 'Out';
         updateStockMode();
-        showStatus('NEW DISPATCH', 'Outbound session cleared. Choose customer or DN.', 'success');
+        scannerStorage.removeItem('employee_dispatch_customer');
+        lastScanData = null;
+        showStatus('Dispatch finished', 'Carton dispatches have been saved.', 'success');
+        await showEmployeeTasks({keepFeedback: true});
     }
 
     function getOutboundGuardMessage(status) {
@@ -3069,28 +3032,9 @@
         return null;
     }
 
-    function showOutboundScanCard(itemName, cartonNo, targetLabel, detailLabel, complete = false) {
-        const card = document.getElementById('scan-feedback-card');
-        const nameEl = document.getElementById('fb-name');
-        const progEl = document.getElementById('fb-progress');
-        const statusEl = document.getElementById('fb-status');
-        const undoBtn = document.getElementById('fb-undo');
-        if (!card || !nameEl || !progEl || !statusEl) return;
-        statusEl.innerText = complete ? 'ORDER COMPLETED' : 'DISPATCHED';
-        statusEl.style.color = complete ? 'var(--success)' : '#34d399';
-        nameEl.innerText = `${itemName} • ${cartonNo}`;
-        progEl.innerText = targetLabel || detailLabel || '';
-        if (undoBtn) undoBtn.style.display = lastScanData ? 'block' : 'none';
-        card.classList.add('show');
-        clearTimeout(feedbackTimer);
-        feedbackTimer = setTimeout(() => card.classList.remove('show'), complete ? 4000 : 5000);
-    }
-
-    function continueCurrentLot() {
-        const panel = document.getElementById('settings-panel');
-        if (panel && panel.style.display === 'block') panel.style.display = 'none';
-        hideLotCloseOverlay();
-        showStatus('LOT ACTIVE', 'Continuing current inbound lot', 'success');
+    function showOutboundScanCard(itemName, cartonNo, progress, customer, complete = false) {
+        showEmployeeFeedback(complete ? 'Delivery Note complete' : 'Dispatched',
+            `${itemName} · ${cartonNo}`, progress || customer, 'success');
     }
 
     function hideLotCloseOverlay() {
@@ -3108,18 +3052,20 @@
         if (!overlay || !summary || !details) return;
 
         summary.innerText = `${truckTotal} carton${truckTotal === 1 ? '' : 's'} scanned in this lot`;
-        details.innerHTML = `
-            <div style="display:grid; gap:10px;">
-                <div><strong style="color:white;">Source</strong><div style="color:#cbd5e1; margin-top:4px;">${label.source}</div></div>
-                <div><strong style="color:white;">Partner</strong><div style="color:#cbd5e1; margin-top:4px;">${label.partner}</div></div>
-                <div><strong style="color:white;">Unique Items</strong><div style="color:#cbd5e1; margin-top:4px;">${Object.keys(sessionItems).length}</div></div>
-            </div>
-        `;
+        details.textContent = [label.source, selection?.supplier || selection?.customer].filter(Boolean).join(' · ');
         overlay.style.display = 'flex';
     }
 
     async function finalizeCloseInboundLot() {
-        if (!await closeServerSession('In')) return;
+        if (employeeTaskBusy()) return;
+        employeeTransition = true;
+        let closed;
+        try {
+            closed = await closeServerSession('In');
+        } finally {
+            employeeTransition = false;
+        }
+        if (!closed) return;
         hideLotCloseOverlay();
         truckTotal = 0;
         mappingCount = 0;
@@ -3133,41 +3079,13 @@
         renderHistory();
         renderSessionBadges();
         renderTruckSummary();
-        showStatus('NEW LOT', 'Inbound lot cleared. Set source on first scan.', 'success');
-    }
-
-    function getInboundGuardMessage() {
-        if (stockMode !== 'In') return null;
-        const sourceType = document.getElementById('source-type').value;
-        const supplier = document.getElementById('supplier-input').value.trim();
-        const customer = document.getElementById('customer-input').value.trim();
-        if (truckTotal > 0 && activeInboundSource) {
-            if ((activeInboundSource.source_type === 'Purchase' && supplier !== activeInboundSource.supplier) ||
-                (activeInboundSource.source_type === 'Return Stock' && customer !== activeInboundSource.customer)) {
-                return 'Close the current lot before changing its partner';
-            }
-        }
-        if (sourceType === 'Purchase' && !supplier && !activeInboundSource) return 'Select supplier first';
-        if (sourceType === 'Return Stock' && !customer && !activeInboundSource) return 'Select customer first';
-        return null;
+        showStatus('Lot finished', 'Carton receipts have been saved.', 'success');
+        await showEmployeeTasks({keepFeedback: true});
     }
 
     function showInboundScanCard(itemName, cartonNo, qty, uom) {
-        const card = document.getElementById('scan-feedback-card');
-        const nameEl = document.getElementById('fb-name');
-        const progEl = document.getElementById('fb-progress');
-        const statusEl = document.getElementById('fb-status');
-        const undoBtn = document.getElementById('fb-undo');
-        if (!card || !nameEl || !progEl || !statusEl) return;
-
-        statusEl.innerText = 'STOCKED IN';
-        statusEl.style.color = 'var(--success)';
-        nameEl.innerText = `${itemName} • ${cartonNo}`;
-        progEl.innerText = `${qty} ${uom || ''}`.trim();
-        if (undoBtn) undoBtn.style.display = 'none';
-        card.classList.add('show');
-        clearTimeout(feedbackTimer);
-        feedbackTimer = setTimeout(() => card.classList.remove('show'), 2500);
+        showEmployeeFeedback('Received', `${itemName} · ${cartonNo}`,
+            `${qty} ${uom || ''}`.trim(), 'success');
     }
 
     function getInboundSourceSelection() {
@@ -3190,149 +3108,13 @@
         renderTruckSummary();
     }
 
-    function rememberSupplierInput(value) {
-        const trimmed = (value || '').trim();
-        if (trimmed) {
-            saveInboundSource({
-                source_type: 'Purchase',
-                ui_source_type: 'Purchase',
-                supplier: trimmed,
-                customer: null
-            });
-            showStatus('SUPPLIER SET', trimmed, 'success');
-        } else if (stockMode === 'In' && document.getElementById('source-type')?.value === 'Purchase') {
-            clearInboundSource();
-        }
-    }
-
-    function handleSourceTypeChange() {
-        const type = document.getElementById('source-type').value;
-        updateSourceType();
-        if (type === 'Internal Production' || type === 'Production') {
-            saveInboundSource({
-                source_type: 'Production',
-                ui_source_type: 'Internal Production',
-                supplier: null,
-                customer: null
-            });
-            showStatus('SOURCE SET', 'Inbound source set to Internal Production', 'success');
-        } else if (type === 'Purchase') {
-            clearInboundSource();
-        } else if (type === 'Return Stock') {
-            clearInboundSource();
-        }
-        renderSessionBadges();
-        renderTruckSummary();
-    }
-
-    function rememberCustomerInput(value) {
-        const trimmed = (value || '').trim();
-        if (stockMode !== 'In') {
-            setMapping('Customer', value, value, true);
-        }
-        if (stockMode === 'In' && document.getElementById('source-type').value === 'Return Stock' && trimmed) {
-            saveInboundSource({
-                source_type: 'Return Stock',
-                ui_source_type: 'Return Stock',
-                supplier: null,
-                customer: trimmed
-            });
-            showStatus('CUSTOMER SET', trimmed, 'success');
-        } else if (stockMode === 'In' && document.getElementById('source-type').value === 'Return Stock' && !trimmed) {
-            clearInboundSource();
-        }
-        renderSessionBadges();
-        renderTruckSummary();
-    }
-
-    function showWorkflow(type, data) {
+    function showWorkflow(data) {
         currentWorkflowScan = data;
-        const overlay = document.getElementById('context-overlay');
-        if (!overlay) return;
-        
-        overlay.style.display = 'flex';
-        
-        const typeBadge = document.getElementById('wf-type-badge');
-        if (typeBadge) {
-            typeBadge.innerText = type.toUpperCase();
-            typeBadge.style.background = type === 'In' ? 'var(--primary)' : 'var(--success)';
-        }
-        
-        const isUnknown = (data.item === 'Unknown');
-        const nameEl = document.getElementById('wf-item-name');
-        
-        if (nameEl) {
-            if (isUnknown) {
-                nameEl.innerHTML = `
-                    <div style="color:var(--primary); font-size:0.7rem; margin-bottom:5px;">LINK TO PRODUCT:</div>
-                    <input type="text" id="wf-item-id" list="item-list" placeholder="Search Product..." class="wizard-input" style="padding:10px; font-size:0.85rem; border:1px solid var(--primary);">
-                `;
-            } else {
-                nameEl.innerText = data.item_name || data.item;
-            }
-        }
-        
-        const infoEl = document.getElementById('wf-item-info');
-        if (infoEl) {
-            const statusLabel = data.current_status ? ` [${data.current_status}]` : '';
-            infoEl.innerText = `${data.carton_no} | ${data.qty} ${data.uom || ''}${statusLabel}`;
-        }
-
-        const sourceSel = document.getElementById('source-selector');
-        const resultsPop = document.getElementById('metadata-results');
-        if (type === 'In') {
-            if (sourceSel) sourceSel.style.display = 'block';
-            if (resultsPop) resultsPop.innerHTML = '';
-        } else {
-            if (sourceSel) sourceSel.style.display = 'none';
-            // Trigger customer selection immediately for general Outbound scans
-            renderMetadataList('Customer');
-        }
-    }
-
-    function setBranch(branch, triggerProcess = true) {
-        selectedBranch = branch;
-        scannerStorage.setItem('last_inbound_source', branch);
-        
-        document.querySelectorAll('.branch-btn').forEach(b => b.classList.remove('active'));
-        const btn = document.getElementById(`btn-${branch}`);
-        if (btn) btn.classList.add('active');
-
-        if (branch === 'Production') {
-            if (triggerProcess) processWorkflowLog('Production');
-            else {
-                const list = document.getElementById('metadata-results');
-                list.innerHTML = '<button onclick="processWorkflowLog(\'Production\')" style="width:100%; border:none; background:var(--primary); color:white; padding:15px; border-radius:12px; font-weight:700;">PROCEED WITH PRODUCTION</button>';
-            }
-        } else if (branch === 'Purchase') {
-            renderMetadataList('Supplier');
-        } else if (branch === 'Return') {
-            renderMetadataList('Customer');
-        }
-    }
-
-    function renderMetadataList(type) {
-        const label = document.getElementById('metadata-label');
-        const list = document.getElementById('metadata-results');
-        label.innerText = `SELECT ${type.toUpperCase()}`;
-        list.innerHTML = '<div style="text-align:center; padding:20px; color:#64748b;">Loading list...</div>';
-
-        const data = type === 'Supplier' ? suppliersData : customersData;
-        
-        list.replaceChildren();
-        (data || []).forEach(item => {
-            const row = document.createElement('button');
-            row.type = 'button';
-            row.className = 'metadata-item';
-            const name = document.createElement('span');
-            name.textContent = item;
-            const action = document.createElement('span');
-            action.textContent = 'SELECT';
-            action.style.color = 'var(--primary)';
-            row.append(name, action);
-            row.addEventListener('click', () => processWorkflowLog(type, item));
-            list.append(row);
-        });
+        document.getElementById('wf-item-info').textContent = data.carton_no;
+        document.getElementById('wf-item-id').value = '';
+        document.getElementById('employee-workflow-error').textContent = '';
+        document.getElementById('context-overlay').style.display = 'flex';
+        document.getElementById('wf-item-id').focus();
     }
 
     function buildStockLogPayload(scanData, extraParams = {}) {
@@ -3373,7 +3155,7 @@
                 if (callback) {
                     callback(res, res ? res.message : "Connection error");
                 } else if (res && res.needs_item_selection) {
-                    showWorkflow('In', { carton_no: scanData, item: 'Unknown' });
+                    showWorkflow({ carton_no: scanData });
                 } else {
                     const finalMsg = res ? (res.message || res.status) : "Server returned invalid response";
                     showStatus("Action Failed", finalMsg, 'error');
@@ -3387,100 +3169,30 @@
         }
     }
 
-    async function processWorkflowLog(branchType, actorName = '') {
-        if (!currentWorkflowScan || scanRequestInFlight || sessionRestoreInFlight) return;
-        
-        const badgeText = document.getElementById('wf-type-badge').innerText;
-        const logType = (badgeText === 'IN' || badgeText === 'INBOUND') ? 'In' : 'Out';
-        const normalizedBranchType = branchType === 'Supplier'
-            ? 'Purchase'
-            : branchType === 'Customer'
-                ? 'Return'
-                : branchType;
-        
-        // Manual Item Selection for Unknown Cartons
-        const manualItemInput = document.getElementById('wf-item-id');
-        const itemCode = manualItemInput ? manualItemInput.value : (currentWorkflowScan.item !== 'Unknown' ? currentWorkflowScan.item : null);
-
-        // Exact mapping for handle_stock_log in api.py
-        const params = {
-            mode: logType, 
-            item_code: itemCode,
-            source_type: (logType === 'In') ? (normalizedBranchType === 'Production' ? 'Production' : (normalizedBranchType === 'Return' ? 'Return Stock' : normalizedBranchType)) : null,
-            customer: (logType === 'Out' || normalizedBranchType === 'Return') ? (actorName || activeCustomer) : null,
-            supplier: (logType === 'In' && normalizedBranchType === 'Purchase') ? actorName : null,
-            delivery_note: stockMode === 'Delivery' && logType === 'Out' && activeDN ? activeDN.dn_id : null
-        };
-
-        if (logType === 'Out') {
-            const outboundGuard = getOutboundGuardMessage({ carton_no: currentWorkflowScan.carton_no });
-            if (outboundGuard) {
-                showStatus("FIX OUTBOUND", outboundGuard, 'warning');
-                addBlockedScan(currentWorkflowScan.carton_no, outboundGuard, stockMode);
-                playSound('blocked'); vibrate('error');
-                return;
-            }
+    async function processWorkflowLog(event) {
+        event.preventDefault();
+        if (!currentWorkflowScan || employeeTaskBusy() || stockMode !== 'In' || employeeView !== 'scan') return;
+        const item = document.getElementById('wf-item-id');
+        const itemCode = item.value.trim();
+        const source = getInboundSourceSelection();
+        if (!itemCode || !source?.source_type) {
+            showStatus('Item required', 'Enter the product for this carton.', 'warning');
+            item.focus();
+            return;
         }
-
-        // Strict DN Validation for manual selection
-        if (stockMode === 'Delivery' && activeDN && itemCode) {
-            const dnItems = JSON.parse(scannerStorage.getItem('scanner_dn_checklist') || '{}');
-            const itCode = itemCode.trim().toUpperCase();
-            if (!dnItems[itCode]) {
-                showStatus("WRONG PRODUCT", `Item ${itemCode} not matched with DN ${activeDN.dn_id}`, 'error');
-                playSound('error'); vibrate('error');
-                return;
-            }
-        }
-
         scanRequestInFlight = true;
         try {
-            await handleStockLog(currentWorkflowScan.carton_no, (res, error) => {
-                if (res && res.status === "success") {
-                    // SUCCESS: Record the log, update mode/mapping, and close the UI
-
-                    // STICKY SELECTION: Set global mode so next scans are auto-logged
-                    if (logType === 'In') {
-                        const modeEl = document.getElementById('stock-mode');
-                        if (modeEl) modeEl.value = 'In';
-                        const finalSource = normalizedBranchType === 'Production' ? 'Internal Production' :
-                                          normalizedBranchType === 'Purchase' ? 'Purchase' : 'Return Stock';
-                        const inboundSelection = {
-                            source_type: normalizedBranchType === 'Production' ? 'Production' : finalSource,
-                            ui_source_type: finalSource,
-                            supplier: normalizedBranchType === 'Purchase' ? actorName : null,
-                            customer: normalizedBranchType === 'Return' ? actorName : null
-                        };
-                        saveInboundSource(inboundSelection);
-                        applyInboundSourceSelection(inboundSelection);
-                        updateStockMode();
-                        showInboundScanCard(res.item_name, res.carton_no, res.qty, res.uom);
-                    } else if (!res.delivery_note) {
-                        document.getElementById('stock-mode').value = 'Out';
-                        if (actorName) setMapping('Customer', actorName, actorName, true);
-                        updateStockMode();
-                    }
-
-                    updateSessionStats(res);
-                    if (res.delivery_note) {
-                        updatePickedDeliveryItem(res);
-                    } else if (logType === 'Out') {
-                        showOutboundScanCard(res.item_name, res.carton_no, `${truckTotal} CTN dispatched`, actorName || activeCustomerName);
-                    }
-
-                    playSound('success'); vibrate('success');
-                    showStatus("SUCCESS", `${logType === 'In' ? 'STOCK IN' : 'DISPATCHED'}: ${res.item_name}`, 'success');
-
-                    // Only close on success
-                    closeWorkflow();
-                } else {
-                    // FAILURE: Show error and KEEP the workflow open so user can fix it
-                    const errorMsg = error || (res ? res.message : "Process Failed");
-                    showStatus("BLOCK", errorMsg, 'error');
-                    addBlockedScan(currentWorkflowScan.carton_no, errorMsg, stockMode);
+            await handleStockLog(currentWorkflowScan.carton_no, (result, error) => {
+                if (result?.status !== 'success') {
+                    showStatus('Could not receive carton', error || 'Check the product and try again.', 'error');
                     playSound('blocked'); vibrate('error');
+                    return;
                 }
-            }, params);
+                closeWorkflow();
+                updateSessionStats(result);
+                showInboundScanCard(result.item_name, result.carton_no, result.qty, result.uom);
+                playSound('success'); vibrate('success');
+            }, {mode: 'In', item_code: itemCode, source_type: source.source_type, supplier: source.supplier, customer: source.customer});
         } finally {
             scanRequestInFlight = false;
         }
